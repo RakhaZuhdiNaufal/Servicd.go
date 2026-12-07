@@ -1,8 +1,8 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { CalendarPlus } from 'lucide-react';
 import { clsx } from 'clsx';
 import {
@@ -21,12 +21,23 @@ import { SkeletonBlock } from '@/components/customer/states';
 
 function BookingNewPageContent() {
   const f = useBookingForm();
+  const router = useRouter();
   const isGuest = !f.authLoading && !f.user;
+
+  // Booking wajib login: tamu langsung diarahkan ke halaman login (kembali ke sini setelah masuk),
+  // tidak boleh membuka formulir booking dulu.
+  useEffect(() => {
+    if (isGuest) router.replace(f.loginHref);
+  }, [isGuest, f.loginHref, router]);
 
   // Kalau datang dari tombol "Booking" sebuah layanan/kendaraan, pilihannya sudah terisi
   // dari query — langsung ke formulir, jangan paksa klik "Mulai booking" lagi.
   const sudahTerisi = useSearchParams().toString().length > 0;
   const [mulai, setMulai] = useState(sudahTerisi);
+
+  // Booking wajib login: selama status auth belum pasti atau tamu sedang dialihkan ke login,
+  // tampilkan skeleton — jangan kedip-kan formulirnya.
+  if (!f.user) return <BookingFormFallback />;
 
   const summaryProps = {
     activeVehicle: f.activeVehicle,

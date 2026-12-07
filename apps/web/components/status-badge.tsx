@@ -34,9 +34,10 @@ const CONFIG: Record<Status, { icon: React.ElementType; label: string; cls: stri
 interface StatusBadgeProps {
   status: Status;
   size?: 'sm' | 'md';
+  showIcon?: boolean;
 }
 
-export function StatusBadge({ status, size = 'md' }: StatusBadgeProps) {
+export function StatusBadge({ status, size = 'md', showIcon = true }: StatusBadgeProps) {
   const { icon: Icon, label, cls } = CONFIG[status] ?? CONFIG.menunggu;
   return (
     <span
@@ -46,7 +47,7 @@ export function StatusBadge({ status, size = 'md' }: StatusBadgeProps) {
         cls
       )}
     >
-      <Icon className={size === 'sm' ? 'h-3 w-3' : 'h-4 w-4'} strokeWidth={2} />
+      {showIcon && <Icon className={size === 'sm' ? 'h-3 w-3' : 'h-4 w-4'} strokeWidth={2} />}
       {label}
     </span>
   );

@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Car, Bike, Plus, LogIn } from 'lucide-react';
+import { Car, Bike, Plus, LogIn, Pencil, Trash2 } from 'lucide-react';
 import { Plate } from '@/components/customer/plate';
 import { EmptyState, ErrorState } from '@/components/customer/states';
+import { useVehicleManager } from '@/components/customer/vehicle-dialogs';
 import { Vehicle } from './types';
 import { VehicleSkeleton } from './booking-skeletons';
 import { StepSection, optionClass, SelectIndicator } from './booking-stepper';
@@ -40,7 +41,8 @@ export function VehicleSelector({
   active,
   done
 }: VehicleSelectorProps) {
-  const showManage = !isGuest && !authLoading && vehicles.length > 0;
+  // Pilih otomatis kendaraan yang baru ditambahkan.
+  const vm = useVehicleManager((id) => id && onSelectVehicle(id));
 
   return (
     <StepSection
@@ -51,13 +53,15 @@ export function VehicleSelector({
       active={active}
       done={done}
       aside={
-        showManage ? (
-          <Link
-            href="/profile"
-            className="inline-flex min-h-[44px] items-center rounded-ctl px-2 text-sm font-semibold text-primary-700 hover:underline dark:text-primary-100"
+        !isGuest && !authLoading && vehicles.length > 0 ? (
+          <button
+            type="button"
+            onClick={vm.openAdd}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-ctl px-2 text-sm font-semibold text-primary-700 hover:underline dark:text-primary-100"
           >
-            Kelola
-          </Link>
+            <Plus className="h-4 w-4" aria-hidden />
+            Tambah
+          </button>
         ) : undefined
       }
     >
@@ -93,8 +97,8 @@ export function VehicleSelector({
         <EmptyState
           icon={Car}
           title="Belum ada kendaraan di akun kamu"
-          description="Tambahkan kendaraan di halaman profil, lalu kembali ke sini untuk booking."
-          action={{ label: 'Tambah kendaraan', href: '/profile' }}
+          description="Tambahkan kendaraan kamu di sini, lalu langsung pilih untuk booking."
+          action={{ label: 'Tambah kendaraan', onClick: vm.openAdd }}
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Pilih kendaraan">
@@ -102,42 +106,83 @@ export function VehicleSelector({
             const selected = selectedVehicle === v.id;
             const Icon = isMotor(v.vehicle_type) ? Bike : Car;
             return (
-              <button
-                key={v.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => onSelectVehicle(v.id)}
-                className={optionClass(selected)}
-              >
-                <SelectIndicator selected={selected} />
-                <span className="min-w-0 flex-1 space-y-2">
-                  <span className="flex items-center gap-2">
-                    <Icon className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
-                    <span className="truncate text-[15px] font-semibold capitalize text-slate-900 dark:text-white">
-                      {v.brand} {v.model}
+              <div key={v.id} className="flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => onSelectVehicle(v.id)}
+                  className={optionClass(selected)}
+                >
+                  <SelectIndicator selected={selected} />
+                  <span className="min-w-0 flex-1 space-y-2">
+                    <span className="flex items-center gap-2">
+                      <Icon className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
+                      <span className="truncate text-[15px] font-semibold capitalize text-slate-900 dark:text-white">
+                        {v.brand} {v.model}
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Plate number={v.plate_number} size="md" />
+                      <span className="text-[13px] capitalize text-slate-600 dark:text-slate-400">
+                        {v.year ? `${v.year}, ` : ''}
+                        {v.vehicle_type}
+                      </span>
                     </span>
                   </span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <Plate number={v.plate_number} size="md" />
-                    <span className="text-[13px] capitalize text-slate-600 dark:text-slate-400">
-                      {v.year ? `${v.year}, ` : ''}
-                      {v.vehicle_type}
-                    </span>
-                  </span>
-                </span>
-              </button>
+                </button>
+                <div className="flex gap-3 px-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      vm.openEdit({
+                        id: v.id,
+                        plate_number: v.plate_number,
+                        brand: v.brand,
+                        model: v.model,
+                        year: v.year ?? new Date().getFullYear(),
+                        vehicle_type: isMotor(v.vehicle_type) ? 'motor' : 'mobil',
+                        last_odometer_km: v.last_odometer_km ?? 0
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden />
+                    Ubah
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      vm.askDelete({
+                        id: v.id,
+                        plate_number: v.plate_number,
+                        brand: v.brand,
+                        model: v.model,
+                        year: v.year ?? new Date().getFullYear(),
+                        vehicle_type: isMotor(v.vehicle_type) ? 'motor' : 'mobil',
+                        last_odometer_km: v.last_odometer_km ?? 0
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-red-700 hover:underline dark:text-red-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    Hapus
+                  </button>
+                </div>
+              </div>
             );
           })}
-          <Link
-            href="/profile"
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-ctl border border-dashed border-slate-300 p-4 text-[15px] font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          <button
+            type="button"
+            onClick={vm.openAdd}
+            className="flex min-h-[48px] items-center justify-center gap-2 self-start rounded-ctl border border-dashed border-slate-300 p-4 text-[15px] font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" aria-hidden />
             Tambah kendaraan
-          </Link>
+          </button>
         </div>
       )}
+      {vm.dialogs}
     </StepSection>
   );
 }

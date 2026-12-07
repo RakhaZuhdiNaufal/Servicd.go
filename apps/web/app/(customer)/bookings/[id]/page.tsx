@@ -11,10 +11,10 @@ import { supabase } from '@/lib/supabase-client';
 import { StatusBadge } from '@/components/status-badge';
 import { Plate } from '@/components/customer/plate';
 import { ErrorState, SkeletonBlock } from '@/components/customer/states';
-import { bookingCode, formatDate, formatTime } from '@/lib/format';
+import { bookingCode, formatDate, formatTime, formatRp } from '@/lib/format';
 import { WorkshopFront } from '@/components/illustrations/workshop';
 import { btnSecondary } from '@/components/customer/ui';
-import { type Payment } from '@/components/customer/payment';
+import { type Payment, sudahDibayar } from '@/components/customer/payment';
 import { Struk } from '@/components/customer/struk';
 
 type BookingStatus = 'menunggu' | 'dikonfirmasi' | 'diproses' | 'selesai' | 'dibatalkan';
@@ -233,6 +233,86 @@ function ReviewForm({ bookingId }: { bookingId: string }) {
   );
 }
 
+interface PayState {
+  trx_id: string;
+  qr_url: string;
+  amount: number;
+  expires_at: string;
+}
+
+/** Panel QRIS: bikin QR untuk sisa tagihan, lalu polling status sampai lunas. */
+function PayPanel({ booking }: { booking: Booking }) {
+  const qc = useQueryClient();
+  const [qr, setQr] = useState<PayState | null>(null);
+  const outstanding = Math.round(Number(booking.final_cost ?? booking.estimated_cost) - sudahDibayar(booking.payments ?? []));
+
+  const create = useMutation({
+    mutationFn: () =>
+      fetcher(`/bookings/${booking.id}/pay`, { method: 'POST' }) as Promise<{ status: string } & Partial<PayState>>,
+    onSuccess: (data) => {
+      if (data.status === 'paid') {
+        toast.success('Pembayaran lunas. Terima kasih!');
+        qc.invalidateQueries({ queryKey: ['booking', booking.id] });
+        return;
+      }
+      setQr({ trx_id: data.trx_id!, qr_url: data.qr_url!, amount: data.amount!, expires_at: data.expires_at! });
+    },
+    onError: (e: Error) => toast.error(e.message)
+  });
+
+  // Polling status: KiPay tidak kirim webhook ke localhost, jadi klien yang menanyakan.
+  useEffect(() => {
+    if (!qr) return;
+    const timer = setInterval(async () => {
+      try {
+        const data = (await fetcher(`/bookings/${booking.id}/pay`)) as { status: string };
+        if (data.status === 'paid') {
+          toast.success('Pembayaran diterima. Terima kasih!');
+          qc.invalidateQueries({ queryKey: ['booking', booking.id] });
+          setQr(null);
+        } else if (data.status === 'failed') {
+          toast.error('QR kedaluwarsa atau pembayaran gagal. Coba buat ulang.');
+          setQr(null);
+        }
+      } catch {
+        /* abaikan sekali gagal, coba lagi di tick berikutnya */
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [qr, booking.id, qc]);
+
+  if (booking.status === 'dibatalkan' || outstanding <= 0) return null;
+
+  return (
+    <Card title="Bayar via QRIS">
+      <p className="text-sm text-slate-700 dark:text-slate-300">
+        Sisa tagihan <span className="font-semibold">{formatRp(outstanding)}</span>. Bayar pakai QRIS (GoPay, OVO, DANA, m-banking, dll).
+      </p>
+      {qr ? (
+        <div className="mt-4 flex flex-col items-center gap-3">
+          <img src={qr.qr_url} alt="Kode QRIS pembayaran" className="h-56 w-56 rounded-ctl border border-slate-200 bg-white object-contain p-2" />
+          <p className="text-center text-sm text-slate-600 dark:text-slate-400">
+            Pindai kode ini di aplikasi pembayaranmu. Halaman ini otomatis memperbarui begitu pembayaran masuk.
+          </p>
+          <span className="inline-flex items-center gap-2 text-sm text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Menunggu pembayaran…
+          </span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => create.mutate()}
+          disabled={create.isPending}
+          className="mt-4 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-ctl bg-blue-600 px-6 text-[17px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+        >
+          {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+          {create.isPending ? 'Menyiapkan QR…' : `Bayar ${formatRp(outstanding)}`}
+        </button>
+      )}
+    </Card>
+  );
+}
+
 export default function BookingDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const qc = useQueryClient();
@@ -393,6 +473,8 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
           {/* Rincian servis & pembayaran disajikan sebagai struk, sumbernya sama dengan
               halaman /struk supaya tidak ada dua versi tampilan yang bisa berbeda. */}
           <Struk booking={booking} />
+
+          <PayPanel booking={booking} />
 
           <div className="flex justify-center">
             <Link href={`/bookings/${booking.id}/struk`} className={btnSecondary}>
