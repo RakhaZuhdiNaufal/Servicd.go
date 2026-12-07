@@ -1,14 +1,18 @@
 import { NextRequest } from 'next/server';
-import { prisma, PaymentStatus } from '@servicego/database';
+import { prisma, NotificationChannel, PaymentStatus } from '@servicego/database';
 import { updatePaymentSchema } from '@servicego/shared';
 import { apiSuccess, apiError, apiCatch } from '@/lib/response';
+import { formatRp } from '@/lib/format';
 
 // PATCH /api/v1/admin/payments/:id — ubah status atau detail pembayaran.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
 
-    const existing = await prisma.payment.findUnique({ where: { id } });
+    const existing = await prisma.payment.findUnique({
+      where: { id },
+      include: { booking: { select: { id: true, customer_id: true, vehicle: { select: { plate_number: true } } } } }
+    });
     if (!existing) {
       return apiError('Pembayaran tidak ditemukan', 404);
     }
@@ -30,22 +34,41 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           : (existing.paid_at ?? new Date())
         : null;
 
-    const updated = await prisma.payment.update({
-      where: { id },
-      data: {
-        ...rest,
-        ...(status ? { status: nextStatus } : {}),
-        paid_at: nextPaidAt
-      },
-      include: {
-        booking: {
-          select: {
-            id: true,
-            customer: { select: { full_name: true } },
-            vehicle: { select: { plate_number: true } }
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.payment.update({
+        where: { id },
+        data: {
+          ...rest,
+          ...(status ? { status: nextStatus } : {}),
+          paid_at: nextPaidAt
+        },
+        include: {
+          booking: {
+            select: {
+              id: true,
+              customer: { select: { full_name: true } },
+              vehicle: { select: { plate_number: true } }
+            }
           }
         }
+      });
+
+      if (status && status !== existing.status && (status === PaymentStatus.paid || status === PaymentStatus.failed)) {
+        const typeText = row.payment_type === 'dp' ? 'DP (Uang Muka)' : 'Pelunasan';
+        await tx.notification.create({
+          data: {
+            user_id: existing.booking.customer_id,
+            title: status === PaymentStatus.paid ? `${typeText} Diverifikasi` : `${typeText} Ditolak`,
+            body:
+              status === PaymentStatus.paid
+                ? `Pembayaran ${typeText} sebesar ${formatRp(Number(row.amount))} untuk ${existing.booking.vehicle.plate_number} telah diterima dan diverifikasi bengkel.`
+                : `Pembayaran ${typeText} sebesar ${formatRp(Number(row.amount))} untuk ${existing.booking.vehicle.plate_number} belum dapat diverifikasi. Silakan cek atau hubungi bengkel.`,
+            sent_channel: NotificationChannel.push
+          }
+        });
       }
+
+      return row;
     });
 
     const message =

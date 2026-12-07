@@ -1,11 +1,12 @@
 import { NextRequest } from 'next/server';
-import { prisma, BookingStatus } from '@servicego/database';
-import { createBookingSchema, computePromoDiscount, promoBlockReason } from '@servicego/shared';
+import { prisma, BookingStatus, NotificationChannel, PaymentMethod, PaymentStatus, PaymentType } from '@servicego/database';
+import { createBookingSchema, computePromoDiscount, promoBlockReason, DP_PERCENT } from '@servicego/shared';
 import { apiSuccess, apiError, apiCatch, HttpError } from '@/lib/response';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { OPERATING_SLOTS, toWIBParts, wibDayRange } from '@/lib/wib';
 import { bookingDuration, remainingCapacity } from '@/lib/capacity';
 import { toPromoDTO } from '@/lib/promo';
+import { formatRp } from '@/lib/format';
 
 export async function GET(request: NextRequest) {
   try {
@@ -62,7 +63,18 @@ export async function POST(request: NextRequest) {
       return apiError(parsed.error.errors[0]?.message || 'Validasi gagal', 422, parsed.error.format());
     }
 
-    const { vehicle_id, service_ids, scheduled_at, complaint_notes, branch_id, promo_code } = parsed.data;
+    const {
+      vehicle_id,
+      service_ids,
+      scheduled_at,
+      complaint_notes,
+      branch_id,
+      promo_code,
+      payment_plan,
+      payment_method,
+      payment_ref,
+      diagnostic_summary
+    } = parsed.data;
 
     // 1. Verifikasi kepemilikan kendaraan
     const vehicle = await prisma.vehicle.findUnique({
@@ -188,6 +200,10 @@ export async function POST(request: NextRequest) {
         throw new HttpError('Slot waktu yang dipilih sudah penuh, silakan pilih jam atau tanggal lain', 409);
       }
 
+      const combinedComplaint = diagnostic_summary
+        ? `[Diagnosa Awal]: ${diagnostic_summary}${complaint_notes ? `\nKeluhan tambahan: ${complaint_notes}` : ''}`
+        : complaint_notes ?? null;
+
       // Buat row booking
       const newBooking = await tx.booking.create({
         data: {
@@ -196,7 +212,7 @@ export async function POST(request: NextRequest) {
           branch_id: targetBranchId,
           scheduled_at: scheduledDate,
           status: BookingStatus.menunggu,
-          complaint_notes: complaint_notes ?? null,
+          complaint_notes: combinedComplaint,
           estimated_cost: estimatedCost
         }
       });
@@ -209,6 +225,59 @@ export async function POST(request: NextRequest) {
           price_at_booking: s.price
         }))
       });
+
+      // Catat pembayaran awal bila metode non-KiPay (Transfer Bank) agar diverifikasi admin.
+      // Bila memilih QRIS KiPay (ewallet), transaksi QRIS dibuat langsung lewat /bookings/[id]/pay.
+      let paymentHistoryNote = '';
+      if (payment_plan === 'dp' || payment_plan === 'pelunasan') {
+        const payAmount =
+          payment_plan === 'dp' ? Math.round((estimatedCost * DP_PERCENT) / 100) : Math.round(estimatedCost);
+
+        if (payAmount > 0 && payment_method && payment_method !== 'ewallet') {
+          const payType = payment_plan === 'dp' ? PaymentType.dp : PaymentType.pelunasan;
+
+          await tx.payment.create({
+            data: {
+              booking_id: newBooking.id,
+              amount: payAmount,
+              payment_type: payType,
+              method: payment_method as PaymentMethod,
+              status: PaymentStatus.pending,
+              midtrans_ref: payment_ref?.trim() || null,
+              note:
+                payment_plan === 'dp'
+                  ? `DP ${DP_PERCENT}% dikirim pelanggan saat booking (menunggu verifikasi admin)`
+                  : 'Pelunasan 100% dikirim pelanggan saat booking (menunggu verifikasi admin)'
+            }
+          });
+
+          paymentHistoryNote =
+            payment_plan === 'dp'
+              ? ` · Pengajuan DP ${DP_PERCENT}% (${formatRp(payAmount)}) menunggu verifikasi admin`
+              : ` · Pengajuan Pelunasan (${formatRp(payAmount)}) menunggu verifikasi admin`;
+
+          const admins = await tx.profile.findMany({
+            where: { role: 'admin' },
+            select: { id: true }
+          });
+
+          if (admins.length > 0) {
+            await tx.notification.createMany({
+              data: admins.map((adm) => ({
+                user_id: adm.id,
+                title: payment_plan === 'dp' ? 'Verifikasi DP Booking Baru' : 'Verifikasi Pelunasan Booking Baru',
+                body: `Pelanggan mengajukan ${payment_plan === 'dp' ? `DP ${DP_PERCENT}%` : 'Pelunasan'} sebesar ${formatRp(payAmount)} untuk kendaraan ${vehicle.plate_number}.`,
+                sent_channel: NotificationChannel.push
+              }))
+            });
+          }
+        } else if (payAmount > 0 && payment_method === 'ewallet') {
+          paymentHistoryNote =
+            payment_plan === 'dp'
+              ? ` · Menunggu pembayaran DP ${DP_PERCENT}% (${formatRp(payAmount)}) via QRIS KiPay`
+              : ` · Menunggu Pelunasan (${formatRp(payAmount)}) via QRIS KiPay`;
+        }
+      }
 
       // Catat pemakaian voucher. Kuota dikurangi dengan update bersyarat: kalau pelanggan lain
       // menghabiskan sisa kuota di detik yang sama, booking ini dibatalkan daripada kuota jebol.
@@ -241,9 +310,7 @@ export async function POST(request: NextRequest) {
           booking_id: newBooking.id,
           status: BookingStatus.menunggu,
           changed_by: user.profileId,
-          note: promoNote
-            ? `Booking berhasil dibuat oleh pelanggan. ${promoNote}`
-            : 'Booking berhasil dibuat oleh pelanggan'
+          note: `${promoNote ? `Booking berhasil dibuat oleh pelanggan. ${promoNote}` : 'Booking berhasil dibuat oleh pelanggan'}${paymentHistoryNote}`
         }
       });
 
@@ -260,6 +327,7 @@ export async function POST(request: NextRequest) {
             service: true
           }
         },
+        payments: true,
         status_history: true
       }
     });

@@ -10,6 +10,7 @@ import { BranchSkeleton } from './booking-skeletons';
 import { StepSection, SelectIndicator } from './booking-stepper';
 
 interface BranchSelectorProps {
+  number?: number;
   branches: Branch[];
   isLoading: boolean;
   isError: boolean;
@@ -26,6 +27,7 @@ interface BranchSelectorProps {
  * - Lebih dari satu: langkah pilihan biasa (kartu dengan ilustrasi bengkel).
  */
 export function BranchSelector({
+  number = 4,
   branches,
   isLoading,
   isError,
@@ -42,7 +44,7 @@ export function BranchSelector({
   return (
     <StepSection
       stepKey="bengkel"
-      number={3}
+      number={number}
       title="Servis di bengkel mana?"
       description="Jam kosong di langkah berikutnya mengikuti bengkel ini."
       active={active}

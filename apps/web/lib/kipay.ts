@@ -1,3 +1,5 @@
+import { HttpError } from '@/lib/response';
+
 /**
  * Klien KiPay (QRIS) sisi server. Hanya dipakai di route handler, tidak pernah di klien:
  * API key bersifat rahasia walau prefiks `pub`.
@@ -16,8 +18,8 @@ export interface KipayTxn {
 }
 
 function apiKey(): string {
-  const key = process.env.KIPAY_API_KEY;
-  if (!key) throw new Error('KIPAY_API_KEY belum diset di environment');
+  const key = process.env.KIPAY_API_KEY?.trim();
+  if (!key) throw new HttpError('KIPAY_API_KEY belum diset di apps/web/.env.local', 503);
   return key;
 }
 

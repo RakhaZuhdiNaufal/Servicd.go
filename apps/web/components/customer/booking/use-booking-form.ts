@@ -1,14 +1,25 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { computePromoDiscount, promoBlockReason } from '@servicego/shared';
+import { computePromoDiscount, promoBlockReason, DP_PERCENT } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
 import { useAuth } from '@/lib/auth-context';
 import { toast } from 'sonner';
-import { Vehicle, Service, Branch, AvailableSlotsResponse, BookingStep, BookingStepKey, PromoInfo } from './types';
+import {
+  Vehicle,
+  Service,
+  Branch,
+  AvailableSlotsResponse,
+  BookingStep,
+  BookingStepKey,
+  PromoInfo,
+  BookingPaymentPlan,
+  BookingPaymentMethod
+} from './types';
 import { serviceIdsFromQuery, validServiceIds } from './query-params';
+import { buildDiagnosticRecommendationFromPath, type DiagnosticPathEntry } from './diagnostic-quiz';
 
 /** Tanggal lokal (zona perangkat) dalam format YYYY-MM-DD, `offsetDays` hari dari sekarang. */
 export function localDateString(offsetDays = 0): string {
@@ -59,6 +70,27 @@ export function useBookingForm() {
   const [appliedPromo, setAppliedPromo] = useState<PromoInfo | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
 
+  // Kuesioner pra-booking bercabang (5 pertanyaan kondisi kendaraan).
+  // Bila user datang dari link layanan spesifik (?service_id=...), langsung lewati diagnosa awal.
+  const hasPreselectedServices = queryServiceIds.length > 0;
+  const [diagnosticPath, setDiagnosticPath] = useState<DiagnosticPathEntry[]>([]);
+  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [diagnosticCompleted, setDiagnosticCompleted] = useState<boolean>(false);
+  const [diagnosticSkipped, setDiagnosticSkipped] = useState<boolean>(hasPreselectedServices);
+  const [showAllServices, setShowAllServices] = useState<boolean>(hasPreselectedServices);
+  const analyzeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (analyzeTimerRef.current) clearTimeout(analyzeTimerRef.current);
+    };
+  }, []);
+
+  // Skema & metode pembayaran wajib dipilih sebelum booking dikirim.
+  const [paymentPlan, setPaymentPlan] = useState<BookingPaymentPlan | ''>('');
+  const [paymentMethod, setPaymentMethod] = useState<BookingPaymentMethod | ''>('');
+  const [paymentRef, setPaymentRef] = useState<string>('');
+
   // Tanggal default: besok (servis paling cepat H+1, sama dengan batas `min` di input tanggal).
   useEffect(() => {
     setSelectedDate(localDateString(1));
@@ -98,6 +130,66 @@ export function useBookingForm() {
   // bertipe nominal dan batas potongan maksimum.
   const promoDiscount = appliedPromo ? computePromoDiscount(appliedPromo, totalCost) : 0;
   const finalCost = totalCost - promoDiscount;
+  const payNowAmount =
+    paymentPlan === 'dp'
+      ? Math.round((finalCost * DP_PERCENT) / 100)
+      : paymentPlan === 'pelunasan'
+        ? Math.round(finalCost)
+        : 0;
+
+  const diagnosticRec = useMemo(
+    () => buildDiagnosticRecommendationFromPath(diagnosticPath, services),
+    [diagnosticPath, services]
+  );
+
+  function selectDiagnosticOption(nodeId: string, optionId: string, stepIndex: number) {
+    setDiagnosticPath((prev) => [...prev.slice(0, stepIndex), { nodeId, optionId }]);
+  }
+
+  function stepBackDiagnostic() {
+    setDiagnosticPath((prev) => prev.slice(0, -1));
+  }
+
+  function finishDiagnosticTree() {
+    if (analyzeTimerRef.current) clearTimeout(analyzeTimerRef.current);
+    setIsAnalyzing(true);
+    analyzeTimerRef.current = setTimeout(() => {
+      analyzeTimerRef.current = null;
+      setIsAnalyzing(false);
+      setDiagnosticCompleted(true);
+      setDiagnosticSkipped(false);
+      setShowAllServices(false);
+      requestAnimationFrame(() => {
+        document.getElementById('langkah-layanan')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }, 1400);
+  }
+
+  function resetDiagnostic() {
+    if (analyzeTimerRef.current) {
+      clearTimeout(analyzeTimerRef.current);
+      analyzeTimerRef.current = null;
+    }
+    setIsAnalyzing(false);
+    setDiagnosticPath([]);
+    setDiagnosticCompleted(false);
+    setDiagnosticSkipped(false);
+    setShowAllServices(false);
+  }
+
+  function skipDiagnostic() {
+    if (analyzeTimerRef.current) {
+      clearTimeout(analyzeTimerRef.current);
+      analyzeTimerRef.current = null;
+    }
+    setIsAnalyzing(false);
+    setDiagnosticSkipped(true);
+    setDiagnosticCompleted(false);
+    setShowAllServices(true);
+  }
+
+  const diagnosticDone = diagnosticCompleted || diagnosticSkipped;
+  const filterByRecommendation = diagnosticCompleted && !diagnosticSkipped && !showAllServices;
 
   function applyPromo(code: string = promoInput) {
     const normalized = code.trim().toUpperCase();
@@ -211,17 +303,26 @@ export function useBookingForm() {
   const hasServices = selectedServices.length > 0;
   const hasBranch = !!selectedBranch;
   const hasSchedule = !!selectedDate && !!selectedTime && availableSlots.length > 0;
+  const hasPayment = !!paymentPlan && !!paymentMethod;
 
   const allSteps: Array<Omit<BookingStep, 'number'>> = [
     { key: 'kendaraan', label: 'Kendaraan', done: hasVehicle },
+    { key: 'diagnosa', label: 'Cek Kondisi', done: diagnosticDone },
     { key: 'layanan', label: 'Layanan', done: hasServices },
     { key: 'bengkel', label: 'Bengkel', done: hasBranch },
-    { key: 'jadwal', label: 'Jadwal', done: hasSchedule }
+    { key: 'jadwal', label: 'Jadwal', done: hasSchedule },
+    { key: 'pembayaran', label: 'Pembayaran', done: hasPayment }
   ];
   const steps: BookingStep[] = allSteps
     .filter((step) => !(singleBranch && step.key === 'bengkel'))
     .map((step, i) => ({ ...step, number: i + 1 }));
+
+  const diagnosaStepNumber = steps.find((s) => s.key === 'diagnosa')!.number;
+  const serviceStepNumber = steps.find((s) => s.key === 'layanan')!.number;
+  const branchStepNumber = steps.find((s) => s.key === 'bengkel')?.number ?? 4;
   const scheduleStepNumber = steps.find((s) => s.key === 'jadwal')!.number;
+  const paymentStepNumber = steps.find((s) => s.key === 'pembayaran')!.number;
+
   // Langkah aktif = langkah pertama yang belum lengkap; null berarti siap dikonfirmasi.
   const activeStep: BookingStepKey | null = steps.find((s) => !s.done)?.key ?? null;
 
@@ -236,6 +337,8 @@ export function useBookingForm() {
       if (selectedServices.length === 0) throw new Error('Pilih minimal satu layanan.');
       if (!selectedBranch) throw new Error('Pilih bengkel tujuan.');
       if (!selectedDate || !selectedTime) throw new Error('Tentukan tanggal dan jam kedatangan.');
+      if (!paymentPlan) throw new Error(`Pilih skema pembayaran (DP ${DP_PERCENT}% atau Pelunasan).`);
+      if (!paymentMethod) throw new Error('Pilih metode pembayaran (Transfer Bank atau QRIS KiPay).');
 
       // Jam slot adalah jam WIB, jadi digabung dengan offset +07:00 lalu dikirim sebagai ISO.
       const scheduledDateTime = new Date(`${selectedDate}T${selectedTime}:00+07:00`).toISOString();
@@ -248,14 +351,23 @@ export function useBookingForm() {
           branch_id: selectedBranch,
           scheduled_at: scheduledDateTime,
           complaint_notes: complaintNotes.trim() || null,
-          promo_code: appliedPromo?.code ?? null
+          promo_code: appliedPromo?.code ?? null,
+          payment_plan: paymentPlan,
+          payment_method: paymentMethod,
+          payment_ref: paymentRef.trim() || null,
+          diagnostic_summary: diagnosticCompleted && !diagnosticSkipped ? diagnosticRec.summaryText : null
         })
       });
     },
     onSuccess: (data) => {
       if (!data) return;
-      toast.success('Booking berhasil dibuat.');
-      router.replace(`/bookings/${data.id}`);
+      if (paymentMethod === 'ewallet') {
+        toast.success('Booking dibuat. Menyiapkan kode QRIS KiPay...');
+        router.replace(`/bookings/${data.id}?pay=qris&plan=${paymentPlan}`);
+      } else {
+        toast.success('Booking & konfirmasi transfer dikirim. Menunggu verifikasi admin.');
+        router.replace(`/bookings/${data.id}`);
+      }
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Booking belum berhasil dibuat. Coba lagi.');
@@ -268,6 +380,7 @@ export function useBookingForm() {
     !hasServices ||
     !hasBranch ||
     !hasSchedule ||
+    !hasPayment ||
     slotsQuery.isLoading ||
     slotsQuery.isError;
 
@@ -275,16 +388,22 @@ export function useBookingForm() {
   const missingHint: string | null = authLoading
     ? null
     : !user
-    ? 'Perlu masuk akun dulu.'
-    : !hasVehicle
-    ? 'Pilih kendaraan dulu.'
-    : !hasServices
-    ? 'Pilih minimal satu layanan.'
-    : !hasBranch
-    ? 'Pilih bengkel tujuan.'
-    : !selectedTime
-    ? 'Pilih jam kedatangan.'
-    : null;
+      ? 'Perlu masuk akun dulu.'
+      : !hasVehicle
+        ? 'Pilih kendaraan dulu.'
+        : !diagnosticDone
+          ? 'Selesaikan cek kondisi kendaraan atau klik lewati.'
+          : !hasServices
+            ? 'Pilih minimal satu layanan.'
+            : !hasBranch
+              ? 'Pilih bengkel tujuan.'
+              : !selectedTime
+                ? 'Pilih jam kedatangan.'
+                : !paymentPlan
+                  ? `Pilih DP ${DP_PERCENT}% atau Pelunasan.`
+                  : !paymentMethod
+                    ? 'Pilih metode Transfer Bank atau QRIS KiPay.'
+                    : null;
 
   return {
     user,
@@ -303,6 +422,29 @@ export function useBookingForm() {
     setSelectedTime,
     complaintNotes,
     setComplaintNotes,
+    // Diagnosa 5 pertanyaan bercabang
+    diagnosticPath,
+    isAnalyzing,
+    diagnosticCompleted,
+    diagnosticSkipped,
+    diagnosticDone,
+    diagnosticRec,
+    filterByRecommendation,
+    showAllServices,
+    setShowAllServices,
+    selectDiagnosticOption,
+    stepBackDiagnostic,
+    finishDiagnosticTree,
+    resetDiagnostic,
+    skipDiagnostic,
+    // Pembayaran
+    paymentPlan,
+    setPaymentPlan,
+    paymentMethod,
+    setPaymentMethod,
+    paymentRef,
+    setPaymentRef,
+    payNowAmount,
     // Data
     vehicles,
     vLoading: vehiclesQuery.isLoading,
@@ -342,11 +484,16 @@ export function useBookingForm() {
     steps,
     activeStep,
     singleBranch,
+    diagnosaStepNumber,
+    serviceStepNumber,
+    branchStepNumber,
     scheduleStepNumber,
+    paymentStepNumber,
     hasVehicle,
     hasServices,
     hasBranch,
     hasSchedule,
+    hasPayment,
     // Aksi
     bookMutation,
     isSubmitDisabled,

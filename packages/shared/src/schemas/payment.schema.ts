@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
+export const DP_PERCENT = 30;
+
 export const PAYMENT_METHOD = ['tunai', 'transfer', 'kartu', 'ewallet'] as const;
 export type PaymentMethodValue = (typeof PAYMENT_METHOD)[number];
+
+export const CUSTOMER_PAYMENT_METHODS = ['transfer', 'ewallet'] as const;
+export type CustomerPaymentMethodValue = (typeof CUSTOMER_PAYMENT_METHODS)[number];
 
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethodValue, string> = {
   tunai: 'Tunai',
@@ -48,5 +53,18 @@ export const updatePaymentSchema = z.object({
   paid_at: z.string().datetime({ offset: true }).optional().nullable()
 });
 
+export const customerSubmitPaymentSchema = z.object({
+  payment_type: z.enum(['dp', 'pelunasan'], {
+    errorMap: () => ({ message: 'Jenis pembayaran harus DP atau pelunasan' })
+  }),
+  method: z.enum(CUSTOMER_PAYMENT_METHODS, {
+    errorMap: () => ({ message: 'Pilih metode Transfer bank atau E-wallet / QRIS' })
+  }),
+  amount: z.number().positive('Jumlah pembayaran harus lebih dari 0'),
+  midtrans_ref: z.string().trim().max(100, 'Referensi maksimal 100 karakter').optional().nullable(),
+  note: z.string().trim().max(300, 'Catatan maksimal 300 karakter').optional().nullable()
+});
+
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type UpdatePaymentInput = z.infer<typeof updatePaymentSchema>;
+export type CustomerSubmitPaymentInput = z.infer<typeof customerSubmitPaymentSchema>;

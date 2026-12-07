@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { Loader2, LogIn, Tag, X } from 'lucide-react';
 import { clsx } from 'clsx';
+import { DP_PERCENT } from '@servicego/shared';
 import { formatDate, formatDuration, formatRp } from '@/lib/format';
 import { Plate } from '@/components/customer/plate';
-import { Vehicle, Service, Branch, PromoInfo } from './types';
+import { Vehicle, Service, Branch, PromoInfo, BookingPaymentPlan, BookingPaymentMethod } from './types';
 
 interface SummaryData {
   activeVehicle: Vehicle | null;
@@ -18,6 +19,9 @@ interface SummaryData {
   promoDiscount: number;
   finalCost: number;
   appliedPromo: PromoInfo | null;
+  paymentPlan: BookingPaymentPlan | '';
+  paymentMethod: BookingPaymentMethod | '';
+  payNowAmount: number;
 }
 
 export interface PromoFieldProps {
@@ -174,7 +178,7 @@ export function ConfirmButton({
           Membuat booking...
         </>
       ) : (
-        'Konfirmasi booking'
+        'Konfirmasi & kirim'
       )}
     </button>
   );
@@ -199,8 +203,19 @@ export function SummaryDetails({
   activeServicesList,
   activeBranch,
   selectedDate,
-  selectedTime
-}: Omit<SummaryData, 'totalCost' | 'totalDuration' | 'promoDiscount' | 'finalCost' | 'appliedPromo'>) {
+  selectedTime,
+  paymentPlan,
+  paymentMethod
+}: Omit<SummaryData, 'totalCost' | 'totalDuration' | 'promoDiscount' | 'finalCost' | 'appliedPromo' | 'payNowAmount'>) {
+  const paymentPlanLabel =
+    paymentPlan === 'dp'
+      ? `DP ${DP_PERCENT}% (Uang Hangat)`
+      : paymentPlan === 'pelunasan'
+        ? 'Pelunasan 100%'
+        : null;
+  const paymentMethodLabel =
+    paymentMethod === 'transfer' ? 'Transfer Bank' : paymentMethod === 'ewallet' ? 'QRIS (KiPay)' : null;
+
   return (
     <dl className="divide-y divide-slate-200 dark:divide-slate-800">
       <Row label="Kendaraan">
@@ -248,22 +263,39 @@ export function SummaryDetails({
           <Empty>Belum dipilih</Empty>
         )}
       </Row>
+      <Row label="Pembayaran">
+        {paymentPlanLabel ? (
+          <span className="font-semibold">
+            {paymentPlanLabel}
+            {paymentMethodLabel ? ` · ${paymentMethodLabel}` : ''}
+          </span>
+        ) : (
+          <Empty>Belum dipilih</Empty>
+        )}
+      </Row>
     </dl>
   );
 }
 
-/** Blok biaya di panel gelap: subtotal, potongan promo, dan estimasi akhir. */
+/** Blok biaya di panel gelap: subtotal, potongan promo, estimasi total, dan nominal bayar sekarang. */
 function CostBlock({
   totalCost,
   totalDuration,
   promoDiscount,
   finalCost,
-  appliedPromo
-}: Pick<SummaryData, 'totalCost' | 'totalDuration' | 'promoDiscount' | 'finalCost' | 'appliedPromo'>) {
+  appliedPromo,
+  paymentPlan,
+  payNowAmount
+}: Pick<
+  SummaryData,
+  'totalCost' | 'totalDuration' | 'promoDiscount' | 'finalCost' | 'appliedPromo' | 'paymentPlan' | 'payNowAmount'
+>) {
+  const remaining = Math.max(0, finalCost - payNowAmount);
+
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       {appliedPromo && totalCost > 0 && (
-        <dl className="mb-3 space-y-1.5 border-b border-slate-700 pb-3 text-sm">
+        <dl className="mb-2 space-y-1.5 border-b border-slate-700 pb-2.5 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="text-slate-300">Subtotal layanan</dt>
             <dd className="text-white">{formatRp(totalCost)}</dd>
@@ -274,11 +306,34 @@ function CostBlock({
           </div>
         </dl>
       )}
-      <p className="text-sm font-semibold text-slate-300">Estimasi biaya</p>
-      <p className="text-[32px] font-bold leading-tight tracking-[-0.015em] text-white">{formatRp(finalCost)}</p>
+
+      <div className="flex items-baseline justify-between gap-2 text-sm text-slate-300">
+        <span>Estimasi total servis</span>
+        <span className="font-semibold text-white">{formatRp(finalCost)}</span>
+      </div>
+
+      <div className="pt-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent-500">
+          {paymentPlan === 'dp'
+            ? `Bayar DP ${DP_PERCENT}% sekarang`
+            : paymentPlan === 'pelunasan'
+              ? 'Bayar lunas sekarang'
+              : 'Estimasi biaya'}
+        </p>
+        <p className="text-[32px] font-bold leading-tight tracking-[-0.015em] text-white">
+          {formatRp(paymentPlan ? payNowAmount : finalCost)}
+        </p>
+      </div>
+
+      {paymentPlan === 'dp' && finalCost > 0 && (
+        <p className="text-xs text-amber-200">
+          Sisa pelunasan setelah servis: <strong>{formatRp(remaining)}</strong>
+        </p>
+      )}
+
       <p className="text-[13px] leading-relaxed text-slate-300">
         {totalDuration > 0 ? `Perkiraan pengerjaan ${formatDuration(totalDuration)}. ` : ''}
-        Biaya akhir bisa berubah setelah mekanik memeriksa kendaraan.
+        Biaya akhir bisa menyesuaikan bila ada temuan di bengkel.
       </p>
     </div>
   );
@@ -289,7 +344,18 @@ function CostBlock({
  * estimasi dan tombol konfirmasi: jeda ritme halaman dan titik fokus aksi utama.
  */
 export function BookingSummary(props: SummaryData & ActionProps & { promo: PromoFieldProps }) {
-  const { totalCost, totalDuration, promoDiscount, finalCost, appliedPromo, missingHint, promo, ...rest } = props;
+  const {
+    totalCost,
+    totalDuration,
+    promoDiscount,
+    finalCost,
+    appliedPromo,
+    paymentPlan,
+    payNowAmount,
+    missingHint,
+    promo,
+    ...rest
+  } = props;
   return (
     <aside
       aria-label="Ringkasan booking"
@@ -309,6 +375,8 @@ export function BookingSummary(props: SummaryData & ActionProps & { promo: Promo
           promoDiscount={promoDiscount}
           finalCost={finalCost}
           appliedPromo={appliedPromo}
+          paymentPlan={paymentPlan}
+          payNowAmount={payNowAmount}
         />
         <ConfirmButton {...rest} onDark className="w-full" />
         {missingHint && (
@@ -323,7 +391,16 @@ export function BookingSummary(props: SummaryData & ActionProps & { promo: Promo
 
 /** Bar ringkas di bawah layar (mobile), di atas navigasi bawah. */
 export function MobileBookingBar(props: SummaryData & ActionProps) {
-  const { totalCost, totalDuration, finalCost, appliedPromo, promoDiscount, activeServicesList, missingHint, ...rest } = props;
+  const {
+    totalDuration,
+    finalCost,
+    appliedPromo,
+    activeServicesList,
+    paymentPlan,
+    payNowAmount,
+    missingHint,
+    ...rest
+  } = props;
   return (
     <div
       aria-label="Ringkasan biaya"
@@ -333,11 +410,16 @@ export function MobileBookingBar(props: SummaryData & ActionProps) {
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[13px] text-slate-600 dark:text-slate-400">
-            Estimasi{activeServicesList.length > 0 ? `, ${activeServicesList.length} layanan` : ''}
-            {appliedPromo ? `, diskon ${appliedPromo.discount_percent}%` : ''}
+            {paymentPlan === 'dp'
+              ? `Bayar DP ${DP_PERCENT}%`
+              : paymentPlan === 'pelunasan'
+                ? 'Bayar Lunas'
+                : 'Estimasi'}
+            {activeServicesList.length > 0 ? ` · ${activeServicesList.length} layanan` : ''}
+            {appliedPromo ? ` · -${appliedPromo.discount_percent}%` : ''}
           </p>
           <p className="truncate text-xl font-bold tracking-[-0.01em] text-slate-900 dark:text-white">
-            {formatRp(finalCost)}
+            {formatRp(paymentPlan ? payNowAmount : finalCost)}
           </p>
           <p className="truncate text-[13px] text-slate-600 dark:text-slate-400">
             {missingHint ?? (totalDuration > 0 ? `Sekitar ${formatDuration(totalDuration)}` : 'Siap dikonfirmasi')}

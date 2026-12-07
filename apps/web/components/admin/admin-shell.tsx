@@ -3,17 +3,22 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Menu,
   X,
   Bell,
   LogOut,
   ChevronDown,
-  Search
+  Search,
+  CreditCard,
+  MessageSquare
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase-client';
+import { fetcher } from '@/lib/fetcher';
+import { formatRp } from '@/lib/format';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { CommandPalette } from '@/components/admin/command-palette';
 import { useSupportUnread } from '@/components/admin/use-support-unread';
@@ -119,6 +124,200 @@ function NavList({
           </ul>
         </div>
       ))}
+    </div>
+  );
+}
+
+interface AdminNotificationData {
+  pending_payments: Array<{
+    id: string;
+    amount: number | string;
+    payment_type: 'dp' | 'pelunasan';
+    method: string;
+    created_at: string;
+    booking: {
+      id: string;
+      customer: { full_name: string };
+      vehicle: { plate_number: string; brand: string; model: string };
+    };
+  }>;
+  notifications: Array<{
+    id: string;
+    title: string;
+    body: string;
+    is_read: boolean;
+    created_at: string;
+  }>;
+  unread_count: number;
+  pending_payments_count: number;
+}
+
+function AdminBellPopover({ enabled, supportUnread }: { enabled: boolean; supportUnread: number }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const qc = useQueryClient();
+
+  const { data } = useQuery<AdminNotificationData>({
+    queryKey: ['admin-notifications'],
+    queryFn: () => fetcher('/admin/notifications'),
+    enabled,
+    refetchInterval: 30_000
+  });
+
+  const markRead = useMutation({
+    mutationFn: () => fetcher('/admin/notifications', { method: 'PATCH' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-notifications'] })
+  });
+
+  useEffect(() => {
+    if (!enabled) return;
+    const ch = supabase
+      .channel('admin-bell-payments')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments' }, () => {
+        qc.invalidateQueries({ queryKey: ['admin-notifications'] });
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [enabled, qc]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const pendingPayments = data?.pending_payments ?? [];
+  const totalBadge = pendingPayments.length + supportUnread + (data?.unread_count ?? 0);
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={totalBadge > 0 ? `${totalBadge} notifikasi menunggu, buka notifikasi` : 'Notifikasi admin'}
+        title="Notifikasi pembayaran & support"
+        className={iconBtn}
+      >
+        <Bell className="h-5 w-5" aria-hidden />
+        {totalBadge > 0 && (
+          <span
+            className="absolute right-1 top-1.5 min-w-[18px] rounded-full bg-red-600 px-1 text-center text-[11px] font-bold leading-[18px] text-white"
+            aria-hidden
+          >
+            {totalBadge > 99 ? '99+' : totalBadge}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Notifikasi admin"
+          className="absolute right-0 top-full z-50 mt-2 w-[min(23rem,calc(100vw-2rem))] overflow-hidden rounded-ctl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+            <p className="text-sm font-bold text-slate-900 dark:text-white">Notifikasi Admin</p>
+            {(data?.unread_count ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => markRead.mutate()}
+                className="text-xs font-semibold text-primary-700 hover:underline dark:text-primary-300"
+              >
+                Tandai dibaca
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-96 divide-y divide-slate-200 overflow-y-auto dark:divide-slate-800">
+            {pendingPayments.length > 0 && (
+              <div className="space-y-2 bg-amber-50/50 p-3 dark:bg-amber-950/20">
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  <span className="flex items-center gap-1.5">
+                    <CreditCard className="h-3.5 w-3.5" aria-hidden />
+                    Verifikasi Pembayaran ({pendingPayments.length})
+                  </span>
+                  <Link
+                    href="/admin/pembayaran?status=pending"
+                    onClick={() => setOpen(false)}
+                    className="normal-case font-semibold text-primary-700 hover:underline dark:text-primary-300"
+                  >
+                    Buka kasir
+                  </Link>
+                </div>
+                {pendingPayments.slice(0, 5).map((p) => (
+                  <Link
+                    key={p.id}
+                    href="/admin/pembayaran?status=pending"
+                    onClick={() => setOpen(false)}
+                    className="block rounded-chip border border-amber-200/80 bg-white p-2.5 text-xs transition-colors hover:border-amber-400 dark:border-amber-900/50 dark:bg-slate-900"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-semibold text-slate-900 dark:text-white">
+                      <span>
+                        {p.payment_type === 'dp' ? 'DP Pelanggan' : 'Pelunasan'} · {p.booking.vehicle.plate_number}
+                      </span>
+                      <span className="text-accent-600 dark:text-accent-500">{formatRp(Number(p.amount))}</span>
+                    </div>
+                    <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                      {p.booking.customer.full_name} · Metode {p.method}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            {supportUnread > 0 && (
+              <Link
+                href="/admin/support"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                  <MessageSquare className="h-4 w-4" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    {supportUnread} chat pelanggan belum dibalas
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Buka halaman Live Support</p>
+                </div>
+              </Link>
+            )}
+
+            {pendingPayments.length === 0 && supportUnread === 0 && (data?.notifications.length ?? 0) === 0 && (
+              <p className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                Belum ada pembayaran menunggu verifikasi atau chat baru.
+              </p>
+            )}
+
+            {(data?.notifications ?? []).slice(0, 6).map((n) => (
+              <div
+                key={n.id}
+                className={clsx(
+                  'px-4 py-3 text-xs',
+                  !n.is_read && 'bg-primary-50/40 dark:bg-primary-950/20'
+                )}
+              >
+                <p className="font-semibold text-slate-900 dark:text-white">{n.title}</p>
+                <p className="mt-0.5 leading-relaxed text-slate-600 dark:text-slate-400">{n.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -423,19 +622,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
           <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
             <ThemeToggle />
-            <Link
-              href="/admin/support"
-              aria-label={unread > 0 ? `${unread} chat pelanggan belum dibalas, buka Live Support` : 'Live Support, tidak ada chat yang menunggu'}
-              title={unread > 0 ? `${unread} chat belum dibalas` : 'Tidak ada chat yang menunggu'}
-              className={iconBtn}
-            >
-              <Bell className="h-5 w-5" aria-hidden />
-              {unread > 0 && (
-                <span className="absolute right-1 top-1.5 min-w-[18px] rounded-full bg-red-600 px-1 text-center text-[11px] font-bold leading-[18px] text-white" aria-hidden>
-                  {unread > 9 ? '9+' : unread}
-                </span>
-              )}
-            </Link>
+            <AdminBellPopover enabled={!!session && !isAuthPage && role === 'admin'} supportUnread={unread} />
             <AccountMenu email={email} name={name} onLogout={logout} />
           </div>
         </header>
