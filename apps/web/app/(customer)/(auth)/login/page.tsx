@@ -169,7 +169,7 @@ export default function CustomerLoginPage() {
         </button>
       </form>
 
-      <p className="border-t border-slate-200/80 pt-5 text-[15px] text-slate-600 dark:border-slate-800 dark:text-slate-400">
+      <p className="border-t border-slate-200/80 pt-5 text-center text-[15px] text-slate-600 dark:border-slate-800 dark:text-slate-400">
         Belum punya akun?{' '}
         <Link
           href="/register"

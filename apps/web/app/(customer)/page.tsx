@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarPlus, Car, ChevronDown, ChevronRight, ClipboardList, Clock, LayoutGrid, MapPin, Phone, Receipt, RotateCcw, Tag, Wrench } from 'lucide-react';
+import { CalendarPlus, Car, ChevronDown, ChevronRight, ClipboardList, Clock, LayoutGrid, Receipt, RotateCcw, Tag, Wrench } from 'lucide-react';
 import { clsx } from 'clsx';
 import { promoSummary, type PromoDTO } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
@@ -202,7 +202,7 @@ function ActiveBookingPanel({
       >
         <div className="space-y-6 p-6 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <StatusBadge status={next.status} />
+            <StatusBadge status={next.status} showIcon={false} />
             <p className="text-sm text-slate-600 dark:text-slate-400">
               Kode booking{' '}
               <span className="font-mono font-medium text-slate-900 dark:text-white">{bookingCode(next.id)}</span>
@@ -253,8 +253,7 @@ function ActiveBookingPanel({
 
           <dl className="grid gap-5 border-t border-slate-200 pt-6 sm:grid-cols-2 dark:border-slate-800">
             <div className="space-y-1.5">
-              <dt className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-                <Car className="h-4 w-4" aria-hidden />
+              <dt className="text-sm text-slate-600 dark:text-slate-400">
                 Kendaraan
               </dt>
               <dd>
@@ -271,8 +270,7 @@ function ActiveBookingPanel({
               </dd>
             </div>
             <div className="space-y-1.5">
-              <dt className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-                <MapPin className="h-4 w-4" aria-hidden />
+              <dt className="text-sm text-slate-600 dark:text-slate-400">
                 Bengkel
               </dt>
               <dd className="space-y-0.5">
@@ -285,8 +283,7 @@ function ActiveBookingPanel({
               </dd>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
-              <dt className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-                <Wrench className="h-4 w-4" aria-hidden />
+              <dt className="text-sm text-slate-600 dark:text-slate-400">
                 Layanan
               </dt>
               <dd className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -307,7 +304,6 @@ function ActiveBookingPanel({
             </Link>
             {next.branch?.phone && (
               <a href={`tel:${next.branch.phone.replace(/[^0-9+]/g, '')}`} className={btnSecondary}>
-                <Phone className="h-4 w-4" aria-hidden />
                 Telepon bengkel
               </a>
             )}
@@ -361,8 +357,8 @@ function VehiclesSection({ bookings }: { bookings?: Booking[] }) {
             Kendaraan kamu
           </h2>
           {vehicles.length > 0 && (
-            <Link href="/profile" className="text-[15px] font-semibold text-slate-900 underline-offset-4 hover:underline dark:text-white">
-              Kelola di Profil
+            <Link href="/booking/new" className="text-[15px] font-semibold text-slate-900 underline-offset-4 hover:underline dark:text-white">
+              Tambah / ubah saat booking
             </Link>
           )}
         </div>
@@ -389,7 +385,7 @@ function VehiclesSection({ bookings }: { bookings?: Booking[] }) {
           icon={Car}
           title="Belum ada kendaraan terdaftar"
           description="Tambahkan mobil atau motor kamu di Profil supaya bisa dipilih saat booking."
-          action={{ label: 'Tambah kendaraan di Profil', href: '/profile' }}
+          action={{ label: 'Tambah kendaraan saat booking', href: '/booking/new' }}
         />
       )}
 
@@ -504,8 +500,12 @@ function ServicesSection() {
   const cats = SERVICE_CATEGORIES.filter((c) => grouped.has(c.id));
   const [picked, setPicked] = useState<ServiceCategoryId | 'all'>('all');
   const [catsOpen, setCatsOpen] = useState(false); // tertutup dulu, dibuka sendiri oleh pengguna
+  const [showAll, setShowAll] = useState(false);
   const active = picked !== 'all' && grouped.has(picked) ? picked : 'all';
   const list = active === 'all' ? services : grouped.get(active) ?? [];
+  // Tampilkan sebagian dulu supaya tidak perlu scroll panjang.
+  const LIMIT = 6;
+  const shown = showAll ? list : list.slice(0, LIMIT);
 
   /** Satu baris menu kategori; bentuknya sama dengan panel kategori di landing. */
   const itemCls = (on: boolean) =>
@@ -561,7 +561,7 @@ function ServicesSection() {
             <button
               type="button"
               aria-pressed={active === 'all'}
-              onClick={() => setPicked('all')}
+              onClick={() => { setPicked('all'); setShowAll(false); }}
               className={itemCls(active === 'all')}
             >
               <LayoutGrid
@@ -586,7 +586,7 @@ function ServicesSection() {
                 const on = c.id === active;
                 const Icon = CATEGORY_ICONS[c.id];
                 return (
-                  <button key={c.id} type="button" aria-pressed={on} onClick={() => setPicked(c.id)} className={itemCls(on)}>
+                  <button key={c.id} type="button" aria-pressed={on} onClick={() => { setPicked(c.id); setShowAll(false); }} className={itemCls(on)}>
                     <Icon
                       className={clsx('h-[18px] w-[18px] shrink-0', on ? 'text-white' : 'text-slate-500 dark:text-slate-400')}
                       aria-hidden
@@ -598,7 +598,7 @@ function ServicesSection() {
           </nav>
 
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {list.map((s) => {
+            {shown.map((s) => {
               const Icon = CATEGORY_ICONS[getServiceCategory(s.name, s.description)];
               return (
                 <li key={s.id} className={clsx(card, 'group flex h-full flex-col overflow-hidden')}>
@@ -634,6 +634,22 @@ function ServicesSection() {
                 </li>
               );
             })}
+
+            {!showAll && list.length > LIMIT && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setShowAll(true)}
+                  className={clsx(card, 'group flex h-full w-full flex-col items-center justify-center gap-2 border-dashed p-5 text-center transition-colors hover:border-slate-400 dark:hover:border-slate-500')}
+                >
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-transform group-hover:scale-110 dark:bg-slate-800 dark:text-slate-300">
+                    <ChevronDown className="h-6 w-6" aria-hidden />
+                  </span>
+                  <span className="text-[15px] font-semibold text-slate-900 dark:text-white">Lihat lebih banyak</span>
+                  <span className="text-[13px] text-slate-500 dark:text-slate-400">{list.length - LIMIT} layanan lainnya</span>
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       )}

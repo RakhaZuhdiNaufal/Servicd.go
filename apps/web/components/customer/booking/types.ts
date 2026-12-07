@@ -10,6 +10,7 @@ export interface Vehicle {
   model: string;
   year?: number;
   vehicle_type: string;
+  last_odometer_km?: number;
 }
 
 export interface Service {

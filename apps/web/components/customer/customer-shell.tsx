@@ -34,7 +34,7 @@ const TAB_HP = [
   { href: '/', label: 'Beranda', icon: Home },
   { href: '/bookings', label: 'Riwayat', icon: Clock },
   { href: '/notifications', label: 'Notifikasi', icon: Newspaper },
-  { href: '/profile', label: 'Profil', icon: User }
+  { href: '/settings', label: 'Akun', icon: User }
 ];
 
 const FOOTER_EXPLORE = [
@@ -511,7 +511,6 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                       { href: '/bookings', label: 'Riwayat booking' },
                       { href: '/notifications', label: 'Notifikasi' },
                       { href: '/tutorial', label: 'Tutorial perawatan' },
-                      { href: '/profile', label: 'Profil saya' },
                       { href: '/settings', label: 'Pengaturan' }
                     ]
                   : [

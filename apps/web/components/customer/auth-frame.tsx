@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { AuthBackButton } from './auth-back-button';
 import { ServiceGoAuthLottie } from './servicego-auth-lottie';
 
 export function AuthFrame({ children }: { children: React.ReactNode }) {
@@ -19,7 +19,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
               className="h-11 sm:h-13 w-auto object-contain transition-transform duration-300 group-hover:scale-105 drop-shadow-md"
             />
           </Link>
-          <ThemeToggle />
+          <AuthBackButton />
         </header>
 
         <main id="konten" className="mx-auto my-auto w-full max-w-[420px] py-10">
