@@ -1,13 +1,17 @@
 import { NextRequest } from 'next/server';
 import { prisma, BookingStatus } from '@servicego/database';
 import { apiSuccess, apiCatch } from '@/lib/response';
+import { findDepokBranch } from '@/lib/branch';
+import { expireOverdueInitialPayments } from '@/lib/payment-expiration';
 import { todayWIB, wibDayRange } from '@/lib/wib';
 
 export async function GET(request: NextRequest) {
   try {
+    await expireOverdueInitialPayments();
+
     const { searchParams } = new URL(request.url);
-    const branchId = searchParams.get('branch_id');
     const search = searchParams.get('search')?.trim().toLowerCase();
+    const depokBranch = await findDepokBranch();
 
     const todayStr = todayWIB();
     const { start: todayStart, end: todayEnd } = wibDayRange(todayStr);
@@ -92,17 +96,22 @@ export async function GET(request: NextRequest) {
       }
     };
 
-    const baseWhere: any = {};
-    if (branchId) baseWhere.branch_id = branchId;
-    if (search) {
-      baseWhere.OR = [
-        { customer: { full_name: { contains: search, mode: 'insensitive' } } },
-        { customer: { phone: { contains: search, mode: 'insensitive' } } },
-        { vehicle: { plate_number: { contains: search, mode: 'insensitive' } } },
-        { vehicle: { brand: { contains: search, mode: 'insensitive' } } },
-        { vehicle: { model: { contains: search, mode: 'insensitive' } } }
-      ];
+    const andConditions: any[] = [];
+    if (depokBranch) {
+      andConditions.push({ OR: [{ branch_id: depokBranch.id }, { branch_id: null }] });
     }
+    if (search) {
+      andConditions.push({
+        OR: [
+          { customer: { full_name: { contains: search, mode: 'insensitive' } } },
+          { customer: { phone: { contains: search, mode: 'insensitive' } } },
+          { vehicle: { plate_number: { contains: search, mode: 'insensitive' } } },
+          { vehicle: { brand: { contains: search, mode: 'insensitive' } } },
+          { vehicle: { model: { contains: search, mode: 'insensitive' } } }
+        ]
+      });
+    }
+    const baseWhere: any = andConditions.length > 0 ? { AND: andConditions } : {};
 
     // 1. Sedang dikerjakan (diproses)
     const inProgressQuery = prisma.booking.findMany({
@@ -140,7 +149,7 @@ export async function GET(request: NextRequest) {
     const mechanicsQuery = prisma.mechanic.findMany({
       where: {
         is_active: true,
-        ...(branchId ? { branch_id: branchId } : {})
+        ...(depokBranch ? { branch_id: depokBranch.id } : {})
       },
       select: {
         id: true,

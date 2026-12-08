@@ -29,6 +29,7 @@ import { DragDropContext, Droppable, Draggable, type DropResult } from '@hello-p
 import { clsx } from 'clsx';
 import { BOOKING_STATUS_TRANSITIONS, bookingStatusBlockReason, isScheduleDayReached } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { supabase } from '@/lib/supabase-client';
 import { bookingCode, formatRp, shortBranchName } from '@/lib/format';
 import { StatusBadge } from '@/components/status-badge';
@@ -171,7 +172,14 @@ function BookingsPageContent() {
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<ListResponse>({
     queryKey: ['admin-bookings', page, statusFilter, startDate, endDate, search],
-    queryFn: () => fetcher(`/admin/bookings?${qParams}`)
+    queryFn: () => fetcher(`/admin/bookings?${qParams}`),
+    refetchInterval: 10_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'admin-bookings-realtime',
+    tables: ['bookings', 'payments', 'booking_status_history', 'vehicle_condition_photos'],
+    queryKeys: [['admin-bookings'], ['admin-booking']]
   });
 
   const bookings = data?.bookings ?? [];
@@ -181,7 +189,8 @@ function BookingsPageContent() {
   const detailQuery = useQuery<BookingDetail>({
     queryKey: ['admin-booking', detailId],
     queryFn: () => fetcher(`/admin/bookings/${detailId}`),
-    enabled: !!detailId
+    enabled: !!detailId,
+    refetchInterval: 10_000
   });
   const listBooking = bookings.find((b) => b.id === detailId) ?? null;
   const detailBooking: Booking | null = detailQuery.data ?? listBooking;

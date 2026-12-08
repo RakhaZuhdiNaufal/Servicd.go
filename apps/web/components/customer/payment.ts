@@ -1,6 +1,5 @@
 /**
  * Bentuk data pembayaran dari GET /api/v1/bookings/[id] (tabel `payments`).
- * Dicatat kasir bengkel lewat panel admin; pelanggan hanya melihat.
  */
 export interface Payment {
   id: string;
@@ -23,7 +22,7 @@ export const PAYMENT_METHOD: Record<Payment['method'], string> = {
   tunai: 'Tunai',
   transfer: 'Transfer bank',
   kartu: 'Kartu debit/kredit',
-  ewallet: 'E-wallet'
+  ewallet: 'E-wallet / QRIS'
 };
 
 export const PAYMENT_STATUS: Record<Payment['status'], string> = {

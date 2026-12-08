@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { CalendarDays, ChevronRight, ClipboardList, MapPin } from 'lucide-react';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { StatusBadge } from '@/components/status-badge';
 import { Plate } from '@/components/customer/plate';
 import { EmptyState, ErrorState, SkeletonBlock } from '@/components/customer/states';
@@ -172,7 +173,14 @@ function ListSkeleton() {
 export default function BookingsPage() {
   const { data: allBookings = [], isLoading, isError, error, refetch } = useQuery<Booking[]>({
     queryKey: ['bookings'],
-    queryFn: () => fetcher('/bookings')
+    queryFn: () => fetcher('/bookings'),
+    refetchInterval: 10_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'customer-bookings-list',
+    tables: ['bookings', 'payments'],
+    queryKeys: [['bookings']]
   });
 
   // Riwayat penuh: booking yang masih berjalan naik ke atas, sisanya jadi daftar di bawah.

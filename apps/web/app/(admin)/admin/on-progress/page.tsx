@@ -37,6 +37,7 @@ import {
 import { clsx } from 'clsx';
 import { bookingStatusBlockReason } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { supabase } from '@/lib/supabase-client';
 import { bookingCode, formatRp } from '@/lib/format';
 import { Plate } from '@/components/customer/plate';
@@ -156,12 +157,10 @@ interface OnProgressResponse {
   mechanics: ActiveMechanic[];
 }
 
-interface BranchOption {
-  id: string;
-  name: string;
-}
-
 type StageTab = 'all_active' | 'in_progress' | 'ready_today' | 'completed_today';
+
+const btnGreen =
+  'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-ctl bg-green-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60';
 
 function OnProgressContent() {
   const router = useRouter();
@@ -170,12 +169,11 @@ function OnProgressContent() {
 
   const [activeTab, setActiveTab] = useState<StageTab>('all_active');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
-  const [branchFilter, setBranchFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
 
-  // Selected booking for detailed sheet
-  const [detailBooking, setDetailBooking] = useState<OnProgressBooking | null>(null);
+  // Selected booking ID for detailed sheet (derived from latest query data for live auto-refresh)
+  const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
 
   // Assign mechanic modal state
   const [assignModalBooking, setAssignModalBooking] = useState<OnProgressBooking | null>(null);
@@ -198,22 +196,20 @@ function OnProgressContent() {
 
   // Fetch On-Progress Data
   const queryParams = new URLSearchParams({
-    ...(branchFilter ? { branch_id: branchFilter } : {}),
     ...(search ? { search } : {})
   });
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<OnProgressResponse>({
-    queryKey: ['admin-on-progress', branchFilter, search],
+    queryKey: ['admin-on-progress', search],
     queryFn: () => fetcher(`/admin/on-progress?${queryParams.toString()}`),
-    refetchInterval: 15000 // Refresh every 15s to keep workshop board live
+    refetchInterval: 10_000
   });
 
-  // Fetch Branches for filter
-  const branchesQuery = useQuery<BranchOption[]>({
-    queryKey: ['admin-branches-list'],
-    queryFn: () => fetcher('/branches')
+  useRealtimeRefresh({
+    channelName: 'admin-on-progress-realtime',
+    tables: ['bookings', 'payments', 'vehicle_condition_photos'],
+    queryKeys: [['admin-on-progress'], ['admin-bookings'], ['admin-dashboard']]
   });
-  const branches = branchesQuery.data ?? [];
 
   // Mutations
   const statusMutation = useMutation({
@@ -233,9 +229,6 @@ function OnProgressContent() {
       qc.invalidateQueries({ queryKey: ['admin-on-progress'] });
       qc.invalidateQueries({ queryKey: ['admin-bookings'] });
       qc.invalidateQueries({ queryKey: ['admin-dashboard'] });
-      if (detailBooking && detailBooking.id === variables.id) {
-        setDetailBooking((prev) => (prev ? { ...prev, status: variables.status } : null));
-      }
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Gagal mengubah status servis');
@@ -349,6 +342,16 @@ function OnProgressContent() {
   const inProgressList = data?.items.in_progress ?? [];
   const readyTodayList = data?.items.ready_today ?? [];
   const completedTodayList = data?.items.completed_today ?? [];
+
+  const detailBooking = useMemo(() => {
+    if (!detailBookingId) return null;
+    return (
+      inProgressList.find((b) => b.id === detailBookingId) ??
+      readyTodayList.find((b) => b.id === detailBookingId) ??
+      completedTodayList.find((b) => b.id === detailBookingId) ??
+      null
+    );
+  }, [detailBookingId, inProgressList, readyTodayList, completedTodayList]);
 
   const displayedBookings = useMemo(() => {
     switch (activeTab) {
@@ -605,25 +608,8 @@ function OnProgressContent() {
           </button>
         </div>
 
-        {/* Search, Branch, & Layout Switcher */}
+        {/* Search & Layout Switcher */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Branch Filter */}
-          {branches.length > 0 && (
-            <select
-              aria-label="Filter Cabang Bengkel"
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              className="h-9 rounded-ctl border border-slate-300 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            >
-              <option value="">Semua Cabang</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          )}
-
           {/* Search Box */}
           <div className="relative min-w-[200px] flex-1 sm:w-64 sm:flex-none">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -721,8 +707,8 @@ function OnProgressContent() {
                   : 'Tidak ada servis on progress aktif'}
           </h3>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {searchInput || branchFilter
-              ? 'Coba sesuaikan kata kunci pencarian atau filter cabang Anda.'
+            {searchInput
+              ? 'Coba sesuaikan kata kunci pencarian Anda.'
               : 'Semua booking yang masuk hari pengerjaannya akan otomatis muncul di sini.'}
           </p>
           <div className="mt-5 flex justify-center gap-2">
@@ -935,10 +921,7 @@ function OnProgressContent() {
                         type="button"
                         onClick={() => handleCompleteService(b)}
                         disabled={statusMutation.isPending}
-                        className={clsx(
-                          btnPrimary,
-                          'h-9 flex-1 text-xs font-bold bg-emerald-600 hover:bg-emerald-700'
-                        )}
+                        className={clsx(btnGreen, 'h-9 flex-1 text-xs font-bold')}
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Selesaikan Servis
@@ -958,7 +941,7 @@ function OnProgressContent() {
                     {/* Detail Sheet Opener */}
                     <button
                       type="button"
-                      onClick={() => setDetailBooking(b)}
+                      onClick={() => setDetailBookingId(b.id)}
                       title="Buka Detail Lengkap"
                       className={clsx(btnSecondary, 'h-9 px-2.5 text-xs')}
                     >
@@ -1082,7 +1065,7 @@ function OnProgressContent() {
                             type="button"
                             onClick={() => handleCompleteService(b)}
                             disabled={statusMutation.isPending}
-                            className="inline-flex h-8 items-center gap-1 rounded-chip bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                            className={clsx(btnGreen, 'min-h-0 h-8 rounded-chip px-2.5 text-xs')}
                           >
                             <CheckCircle2 className="h-3 w-3" />
                             Selesai
@@ -1090,7 +1073,7 @@ function OnProgressContent() {
                         )}
                         <button
                           type="button"
-                          onClick={() => setDetailBooking(b)}
+                          onClick={() => setDetailBookingId(b.id)}
                           className={clsx(btnRow, 'h-8 px-2 text-xs')}
                         >
                           Detail
@@ -1304,7 +1287,7 @@ function OnProgressContent() {
       )}
 
       {/* DRAWER: COMPLETE BOOKING DETAILS */}
-      <Sheet open={!!detailBooking} onOpenChange={(open) => !open && setDetailBooking(null)}>
+      <Sheet open={!!detailBooking} onOpenChange={(open) => !open && setDetailBookingId(null)}>
         <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto p-6">
           {detailBooking && (
             <div className="space-y-6">
@@ -1524,7 +1507,7 @@ function OnProgressContent() {
                     type="button"
                     onClick={() => {
                       handleStartService(detailBooking);
-                      setDetailBooking(null);
+                      setDetailBookingId(null);
                     }}
                     className={clsx(btnPrimary, 'w-full h-10 font-bold bg-blue-600 hover:bg-blue-700')}
                   >
@@ -1538,9 +1521,9 @@ function OnProgressContent() {
                     type="button"
                     onClick={() => {
                       handleCompleteService(detailBooking);
-                      setDetailBooking(null);
+                      setDetailBookingId(null);
                     }}
-                    className={clsx(btnPrimary, 'w-full h-10 font-bold bg-emerald-600 hover:bg-emerald-700')}
+                    className={clsx(btnGreen, 'w-full h-10 font-bold')}
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Selesaikan Servis

@@ -49,10 +49,7 @@ export interface AvailableSlotsResponse {
 /** Paket promo dari GET /api/v1/promos (tabel `promos`, aturannya di packages/shared/src/promos.ts). */
 export type PromoInfo = PromoDTO;
 
-export type BookingStepKey = 'kendaraan' | 'diagnosa' | 'layanan' | 'bengkel' | 'jadwal' | 'pembayaran';
-
-export type BookingPaymentPlan = 'dp' | 'pelunasan';
-export type BookingPaymentMethod = 'transfer' | 'ewallet';
+export type BookingStepKey = 'kendaraan' | 'diagnosa' | 'layanan' | 'bengkel' | 'jadwal';
 
 export interface BookingStep {
   key: BookingStepKey;
@@ -67,6 +64,5 @@ export const STEP_ANCHOR: Record<BookingStepKey, string> = {
   diagnosa: 'langkah-diagnosa',
   layanan: 'langkah-layanan',
   bengkel: 'langkah-bengkel',
-  jadwal: 'langkah-jadwal',
-  pembayaran: 'langkah-pembayaran'
+  jadwal: 'langkah-jadwal'
 };

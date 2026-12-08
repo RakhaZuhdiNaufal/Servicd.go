@@ -621,7 +621,7 @@ function HowItWorks() {
       {/* Perbatasan ke footer: gelombang, bukan garis lurus */}
       <svg
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 block h-14 w-full fill-white sm:h-20 dark:fill-slate-900"
+        className="pointer-events-none absolute inset-x-0 bottom-0 block h-14 w-full fill-[var(--bg-base)] sm:h-20"
         viewBox="0 0 1440 80"
         preserveAspectRatio="none"
       >

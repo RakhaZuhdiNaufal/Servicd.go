@@ -2,6 +2,7 @@
 import { prisma, PaymentStatus } from '@servicego/database';
 import { apiSuccess, apiError, apiCatch } from '@/lib/response';
 import { getAuthenticatedUser } from '@/lib/auth';
+import { expireOverdueInitialPayments } from '@/lib/payment-expiration';
 
 /**
  * GET /api/v1/admin/notifications
@@ -14,6 +15,8 @@ export async function GET(request: NextRequest) {
     if (!user || !user.profileId || user.role !== 'admin') {
       return apiError('Hanya admin yang dapat mengakses notifikasi ini', 403);
     }
+
+    await expireOverdueInitialPayments();
 
     const [pendingPayments, notifications, unreadNotifCount] = await Promise.all([
       prisma.payment.findMany({

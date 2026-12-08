@@ -1,8 +1,9 @@
 import { NextRequest } from 'next/server';
-import { prisma, NotificationChannel, PaymentStatus } from '@servicego/database';
-import { updatePaymentSchema } from '@servicego/shared';
-import { apiSuccess, apiError, apiCatch } from '@/lib/response';
+import { prisma, BookingStatus, NotificationChannel, PaymentStatus } from '@servicego/database';
+import { isExpiredInitialPayment, updatePaymentSchema } from '@servicego/shared';
+import { apiSuccess, apiError, apiCatch, HttpError } from '@/lib/response';
 import { formatRp } from '@/lib/format';
+import { expireOverdueInitialPayments, getInitialPaymentDeadline } from '@/lib/payment-expiration';
 
 // PATCH /api/v1/admin/payments/:id — ubah status atau detail pembayaran.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -34,7 +35,58 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           : (existing.paid_at ?? new Date())
         : null;
 
-    const updated = await prisma.$transaction(async (tx) => {
+    await expireOverdueInitialPayments(existing.booking_id);
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-pay:${existing.booking_id}`}))`;
+
+      const freshExisting = await tx.payment.findUnique({
+        where: { id },
+        include: {
+          booking: {
+            select: {
+              id: true,
+              status: true,
+              customer_id: true,
+              estimated_cost: true,
+              final_cost: true,
+              updated_at: true,
+              vehicle: { select: { plate_number: true } },
+              payments: { select: { status: true, amount: true } },
+              status_history: {
+                where: { status: BookingStatus.dikonfirmasi },
+                orderBy: { changed_at: 'asc' },
+                take: 1,
+                select: { status: true, changed_at: true }
+              }
+            }
+          }
+        }
+      });
+
+      if (!freshExisting) {
+        throw new HttpError('Pembayaran tidak ditemukan', 404);
+      }
+
+      if (nextStatus === PaymentStatus.paid) {
+        if (freshExisting.booking.status === BookingStatus.dibatalkan) {
+          throw new HttpError('Booking ini sudah dibatalkan, pembayaran tidak bisa ditandai lunas.', 409);
+        }
+
+        const totalTagihan = Math.round(
+          Number(freshExisting.booking.final_cost ?? freshExisting.booking.estimated_cost ?? 0)
+        );
+        const totalPaid = Math.round(
+          freshExisting.booking.payments
+            .filter((p) => p.status === PaymentStatus.paid)
+            .reduce((sum, p) => sum + Number(p.amount), 0)
+        );
+        const deadline = getInitialPaymentDeadline(freshExisting.booking);
+        if (isExpiredInitialPayment(freshExisting.booking.status, totalPaid, totalTagihan, deadline)) {
+          return { expired: true as const, row: null };
+        }
+      }
+
       const row = await tx.payment.update({
         where: { id },
         data: {
@@ -53,23 +105,32 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         }
       });
 
-      if (status && status !== existing.status && (status === PaymentStatus.paid || status === PaymentStatus.failed)) {
+      if (
+        status &&
+        status !== freshExisting.status &&
+        (status === PaymentStatus.paid || status === PaymentStatus.failed)
+      ) {
         const typeText = row.payment_type === 'dp' ? 'DP (Uang Muka)' : 'Pelunasan';
         await tx.notification.create({
           data: {
-            user_id: existing.booking.customer_id,
+            user_id: freshExisting.booking.customer_id,
             title: status === PaymentStatus.paid ? `${typeText} Diverifikasi` : `${typeText} Ditolak`,
             body:
               status === PaymentStatus.paid
-                ? `Pembayaran ${typeText} sebesar ${formatRp(Number(row.amount))} untuk ${existing.booking.vehicle.plate_number} telah diterima dan diverifikasi bengkel.`
-                : `Pembayaran ${typeText} sebesar ${formatRp(Number(row.amount))} untuk ${existing.booking.vehicle.plate_number} belum dapat diverifikasi. Silakan cek atau hubungi bengkel.`,
+                ? `Pembayaran ${typeText} sebesar ${formatRp(Number(row.amount))} untuk ${freshExisting.booking.vehicle.plate_number} telah diterima dan diverifikasi bengkel.`
+                : `Pembayaran ${typeText} sebesar ${formatRp(Number(row.amount))} untuk ${freshExisting.booking.vehicle.plate_number} belum dapat diverifikasi. Silakan cek atau hubungi bengkel.`,
             sent_channel: NotificationChannel.push
           }
         });
       }
 
-      return row;
+      return { expired: false as const, row };
     });
+
+    if (txResult.expired) {
+      await expireOverdueInitialPayments(existing.booking_id);
+      return apiError('Batas waktu pembayaran awal 5 menit telah habis. Booking dibatalkan.', 409);
+    }
 
     const message =
       status === 'paid'
@@ -80,7 +141,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             ? 'Pembayaran dikembalikan ke status menunggu'
             : 'Data pembayaran diperbarui';
 
-    return apiSuccess(updated, message);
+    return apiSuccess(txResult.row, message);
   } catch (error: any) {
     return apiCatch(error, 'Gagal memperbarui pembayaran');
   }

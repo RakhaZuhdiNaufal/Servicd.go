@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma, BookingStatus, UserRole } from '@servicego/database';
 import { apiSuccess, apiCatch } from '@/lib/response';
+import { expireOverdueInitialPayments } from '@/lib/payment-expiration';
 import { getStockAlerts } from '@/lib/stock-alerts';
 import { todayWIB, toWIBParts, wibDayRange } from '@/lib/wib';
 
@@ -29,6 +30,8 @@ function wibDaySeries(days: number, now = new Date()): string[] {
 
 export async function GET(_request: NextRequest) {
   try {
+    await expireOverdueInitialPayments();
+
     const days = wibDaySeries(TREND_DAYS);
     const trendStart = wibDayRange(days[0]).start;
     const trendEnd = wibDayRange(days[days.length - 1]).end;

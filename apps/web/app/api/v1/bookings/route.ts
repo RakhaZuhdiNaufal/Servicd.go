@@ -1,12 +1,18 @@
 import { NextRequest } from 'next/server';
-import { prisma, BookingStatus, NotificationChannel, PaymentMethod, PaymentStatus, PaymentType } from '@servicego/database';
-import { createBookingSchema, computePromoDiscount, promoBlockReason, DP_PERCENT } from '@servicego/shared';
+import { prisma, BookingStatus } from '@servicego/database';
+import {
+  createBookingSchema,
+  computePromoDiscount,
+  promoBlockReason,
+  DEPOK_SLOT_QUOTA
+} from '@servicego/shared';
 import { apiSuccess, apiError, apiCatch, HttpError } from '@/lib/response';
 import { getAuthenticatedUser } from '@/lib/auth';
-import { OPERATING_SLOTS, toWIBParts, wibDayRange } from '@/lib/wib';
-import { bookingDuration, remainingCapacity } from '@/lib/capacity';
+import { findDepokBranch } from '@/lib/branch';
+import { hasDuplicateSameDayVehicleBooking, remainingSlotQuota } from '@/lib/capacity';
+import { expireOverdueInitialPayments, getInitialPaymentDeadlineIso } from '@/lib/payment-expiration';
 import { toPromoDTO } from '@/lib/promo';
-import { formatRp } from '@/lib/format';
+import { OPERATING_SLOTS, toWIBParts, wibDayRange } from '@/lib/wib';
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,6 +20,8 @@ export async function GET(request: NextRequest) {
     if (!user || !user.profileId) {
       return apiError('Profil pengguna tidak ditemukan', 404);
     }
+
+    await expireOverdueInitialPayments();
 
     const bookings = await prisma.booking.findMany({
       where: { customer_id: user.profileId },
@@ -38,12 +46,24 @@ export async function GET(request: NextRequest) {
             address: true,
             phone: true
           }
+        },
+        payments: true,
+        status_history: {
+          where: { status: BookingStatus.dikonfirmasi },
+          orderBy: { changed_at: 'asc' },
+          take: 1,
+          select: { status: true, changed_at: true }
         }
       },
       orderBy: { created_at: 'desc' }
     });
 
-    return apiSuccess(bookings, 'Riwayat booking berhasil diambil');
+    const data = bookings.map(({ status_history, ...b }) => ({
+      ...b,
+      payment_deadline_at: getInitialPaymentDeadlineIso({ ...b, status_history })
+    }));
+
+    return apiSuccess(data, 'Riwayat booking berhasil diambil');
   } catch (error: any) {
     return apiCatch(error, 'Gagal mengambil riwayat booking');
   }
@@ -70,9 +90,6 @@ export async function POST(request: NextRequest) {
       complaint_notes,
       branch_id,
       promo_code,
-      payment_plan,
-      payment_method,
-      payment_ref,
       diagnostic_summary
     } = parsed.data;
 
@@ -137,23 +154,17 @@ export async function POST(request: NextRequest) {
       promoNote = `Kode promo ${promo.code}: potongan Rp ${discount.toLocaleString('id-ID')} dari estimasi Rp ${subtotal.toLocaleString('id-ID')}`;
     }
 
-    // 3. Tentukan cabang
-    let targetBranchId = branch_id;
-    if (!targetBranchId) {
-      const defaultBranch = await prisma.branch.findFirst();
-      if (!defaultBranch) {
-        return apiError('Belum ada cabang bengkel yang tersedia', 400);
-      }
-      targetBranchId = defaultBranch.id;
+    // 3. Tentukan cabang (fokus cabang Depok saja)
+    const depokBranch = await findDepokBranch();
+    if (!depokBranch) {
+      return apiError('Belum ada cabang bengkel yang tersedia', 400);
     }
 
-    const branch = await prisma.branch.findUnique({
-      where: { id: targetBranchId }
-    });
-
-    if (!branch) {
-      return apiError('Cabang tidak ditemukan', 404);
+    if (branch_id && branch_id !== depokBranch.id) {
+      return apiError('Layanan booking saat ini hanya tersedia untuk cabang Depok.', 422);
     }
+
+    const targetBranchId = depokBranch.id;
 
     const scheduledDate = new Date(scheduled_at);
 
@@ -166,38 +177,55 @@ export async function POST(request: NextRequest) {
       return apiError('Jadwal yang dipilih sudah lewat. Pilih tanggal atau jam lain.', 422);
     }
 
-    // Durasi booking baru = total durasi layanan (rumus sama dengan available-slots).
-    const durationMinutes = bookingDuration(services.map((s) => s.duration_minutes));
+    // Batalkan booking yang melewati batas waktu pembayaran awal 5 menit terlebih dahulu
+    // agar tidak memblokir booking ulang maupun kuota slot jam.
+    await expireOverdueInitialPayments();
 
-    // 4. Jalankan Transaksi Database Atomic (Cek bentrok + Insert Booking + Insert BookingService + Insert History)
+    // 4. Jalankan Transaksi Database Atomic (Cek batasan harian + kuota jam + Insert Booking + Insert BookingService + Insert History)
     const result = await prisma.$transaction(async (tx) => {
-      // Kunci per cabang + tanggal WIB. Tanpa ini, dua request bersamaan sama-sama melihat
-      // "masih ada kapasitas" (READ COMMITTED) lalu keduanya insert = overbooking.
-      // Lock dilepas otomatis saat transaksi commit/rollback. ponytail: kunci satu hari per cabang
-      // (bukan per slot) karena window durasi bisa melintasi slot; cukup untuk volume bengkel.
-      // $executeRaw (bukan $queryRaw): pg_advisory_xact_lock mengembalikan void yang tidak bisa dibaca Prisma.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking:${targetBranchId}:${wibDate}`}))`;
 
-      // Puncak booking yang berjalan bersamaan selama booking baru, dari booking aktif hari itu.
       const { start: dayStart, end: dayEnd } = wibDayRange(wibDate);
-      const sameDay = await tx.booking.findMany({
+
+      // Aturan harian: 1 customer hanya boleh punya 1 booking non-dibatalkan per hari,
+      // kecuali untuk mobil/kendaraan yang berbeda.
+      const customerSameDayBookings = await tx.booking.findMany({
+        where: {
+          customer_id: user.profileId,
+          scheduled_at: { gte: dayStart, lte: dayEnd },
+          status: { not: BookingStatus.dibatalkan }
+        },
+        select: {
+          status: true,
+          vehicle_id: true,
+          vehicle: { select: { plate_number: true } }
+        }
+      });
+
+      if (hasDuplicateSameDayVehicleBooking(customerSameDayBookings, vehicle_id, vehicle.plate_number)) {
+        throw new HttpError(
+          'Anda sudah memiliki booking pada tanggal ini untuk kendaraan tersebut. Untuk booking di hari yang sama, pilih kendaraan lain atau batalkan booking sebelumnya.',
+          409
+        );
+      }
+
+      // Kuota per jam di cabang Depok: maksimal 3 mobil per tanggal per slot jam (08.00–16.00).
+      const sameDayBranchBookings = await tx.booking.findMany({
         where: {
           branch_id: targetBranchId,
           scheduled_at: { gte: dayStart, lte: dayEnd },
           status: { not: BookingStatus.dibatalkan }
         },
         select: {
-          scheduled_at: true,
-          booking_services: { select: { service: { select: { duration_minutes: true } } } }
+          scheduled_at: true
         }
       });
-      const intervals = sameDay.map((b) => ({
-        start: b.scheduled_at,
-        durationMinutes: bookingDuration(b.booking_services.map((bs) => bs.service.duration_minutes))
-      }));
 
-      if (remainingCapacity(intervals, scheduledDate, durationMinutes, branch.capacity_per_slot) === 0) {
-        throw new HttpError('Slot waktu yang dipilih sudah penuh, silakan pilih jam atau tanggal lain', 409);
+      if (remainingSlotQuota(sameDayBranchBookings.map((b) => b.scheduled_at), wibTime, DEPOK_SLOT_QUOTA) === 0) {
+        throw new HttpError(
+          'Kuota slot jam ini di cabang Depok sudah penuh (maksimal 3 mobil per jam). Silakan pilih jam atau tanggal lain.',
+          409
+        );
       }
 
       const combinedComplaint = diagnostic_summary
@@ -225,59 +253,6 @@ export async function POST(request: NextRequest) {
           price_at_booking: s.price
         }))
       });
-
-      // Catat pembayaran awal bila metode non-KiPay (Transfer Bank) agar diverifikasi admin.
-      // Bila memilih QRIS KiPay (ewallet), transaksi QRIS dibuat langsung lewat /bookings/[id]/pay.
-      let paymentHistoryNote = '';
-      if (payment_plan === 'dp' || payment_plan === 'pelunasan') {
-        const payAmount =
-          payment_plan === 'dp' ? Math.round((estimatedCost * DP_PERCENT) / 100) : Math.round(estimatedCost);
-
-        if (payAmount > 0 && payment_method && payment_method !== 'ewallet') {
-          const payType = payment_plan === 'dp' ? PaymentType.dp : PaymentType.pelunasan;
-
-          await tx.payment.create({
-            data: {
-              booking_id: newBooking.id,
-              amount: payAmount,
-              payment_type: payType,
-              method: payment_method as PaymentMethod,
-              status: PaymentStatus.pending,
-              midtrans_ref: payment_ref?.trim() || null,
-              note:
-                payment_plan === 'dp'
-                  ? `DP ${DP_PERCENT}% dikirim pelanggan saat booking (menunggu verifikasi admin)`
-                  : 'Pelunasan 100% dikirim pelanggan saat booking (menunggu verifikasi admin)'
-            }
-          });
-
-          paymentHistoryNote =
-            payment_plan === 'dp'
-              ? ` · Pengajuan DP ${DP_PERCENT}% (${formatRp(payAmount)}) menunggu verifikasi admin`
-              : ` · Pengajuan Pelunasan (${formatRp(payAmount)}) menunggu verifikasi admin`;
-
-          const admins = await tx.profile.findMany({
-            where: { role: 'admin' },
-            select: { id: true }
-          });
-
-          if (admins.length > 0) {
-            await tx.notification.createMany({
-              data: admins.map((adm) => ({
-                user_id: adm.id,
-                title: payment_plan === 'dp' ? 'Verifikasi DP Booking Baru' : 'Verifikasi Pelunasan Booking Baru',
-                body: `Pelanggan mengajukan ${payment_plan === 'dp' ? `DP ${DP_PERCENT}%` : 'Pelunasan'} sebesar ${formatRp(payAmount)} untuk kendaraan ${vehicle.plate_number}.`,
-                sent_channel: NotificationChannel.push
-              }))
-            });
-          }
-        } else if (payAmount > 0 && payment_method === 'ewallet') {
-          paymentHistoryNote =
-            payment_plan === 'dp'
-              ? ` · Menunggu pembayaran DP ${DP_PERCENT}% (${formatRp(payAmount)}) via QRIS KiPay`
-              : ` · Menunggu Pelunasan (${formatRp(payAmount)}) via QRIS KiPay`;
-        }
-      }
 
       // Catat pemakaian voucher. Kuota dikurangi dengan update bersyarat: kalau pelanggan lain
       // menghabiskan sisa kuota di detik yang sama, booking ini dibatalkan daripada kuota jebol.
@@ -310,7 +285,7 @@ export async function POST(request: NextRequest) {
           booking_id: newBooking.id,
           status: BookingStatus.menunggu,
           changed_by: user.profileId,
-          note: `${promoNote ? `Booking berhasil dibuat oleh pelanggan. ${promoNote}` : 'Booking berhasil dibuat oleh pelanggan'}${paymentHistoryNote}`
+          note: promoNote ? `Booking berhasil dibuat oleh pelanggan. ${promoNote}` : 'Booking berhasil dibuat oleh pelanggan'
         }
       });
 
@@ -332,7 +307,13 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    return apiSuccess(completeBooking, 'Booking berhasil dibuat', 201);
+    return apiSuccess(
+      completeBooking
+        ? { ...completeBooking, payment_deadline_at: getInitialPaymentDeadlineIso(completeBooking) }
+        : completeBooking,
+      'Booking berhasil dibuat',
+      201
+    );
   } catch (error: any) {
     return apiCatch(error, 'Gagal membuat booking');
   }

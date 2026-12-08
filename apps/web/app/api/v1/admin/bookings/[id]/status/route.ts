@@ -4,6 +4,7 @@ import { updateBookingStatusSchema, bookingStatusBlockReason } from '@servicego/
 import { apiSuccess, apiError, apiCatch, HttpError } from '@/lib/response';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { formatRp } from '@/lib/format';
+import { expireOverdueInitialPayments } from '@/lib/payment-expiration';
 
 // Kalimat notifikasi pelanggan per status baru.
 const STATUS_MESSAGE: Record<BookingStatus, string> = {
@@ -24,6 +25,8 @@ export async function PATCH(
     if (!user || !user.profileId) {
       return apiError('Profil admin tidak ditemukan', 404);
     }
+
+    await expireOverdueInitialPayments(id);
 
     const booking = await prisma.booking.findUnique({
       where: { id }

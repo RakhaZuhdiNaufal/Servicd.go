@@ -6,6 +6,5 @@ export * from './diagnostic-quiz';
 export * from './service-selector';
 export * from './branch-selector';
 export * from './schedule-picker';
-export * from './payment-selector';
 export * from './booking-summary';
 export * from './booking-skeletons';

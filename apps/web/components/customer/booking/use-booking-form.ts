@@ -3,9 +3,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { computePromoDiscount, promoBlockReason, DP_PERCENT } from '@servicego/shared';
+import { computePromoDiscount, promoBlockReason } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
 import { useAuth } from '@/lib/auth-context';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { toast } from 'sonner';
 import {
   Vehicle,
@@ -14,9 +15,7 @@ import {
   AvailableSlotsResponse,
   BookingStep,
   BookingStepKey,
-  PromoInfo,
-  BookingPaymentPlan,
-  BookingPaymentMethod
+  PromoInfo
 } from './types';
 import { serviceIdsFromQuery, validServiceIds } from './query-params';
 import { buildDiagnosticRecommendationFromPath, type DiagnosticPathEntry } from './diagnostic-quiz';
@@ -86,11 +85,6 @@ export function useBookingForm() {
     };
   }, []);
 
-  // Skema & metode pembayaran wajib dipilih sebelum booking dikirim.
-  const [paymentPlan, setPaymentPlan] = useState<BookingPaymentPlan | ''>('');
-  const [paymentMethod, setPaymentMethod] = useState<BookingPaymentMethod | ''>('');
-  const [paymentRef, setPaymentRef] = useState<string>('');
-
   // Tanggal default: besok (servis paling cepat H+1, sama dengan batas `min` di input tanggal).
   useEffect(() => {
     setSelectedDate(localDateString(1));
@@ -130,12 +124,6 @@ export function useBookingForm() {
   // bertipe nominal dan batas potongan maksimum.
   const promoDiscount = appliedPromo ? computePromoDiscount(appliedPromo, totalCost) : 0;
   const finalCost = totalCost - promoDiscount;
-  const payNowAmount =
-    paymentPlan === 'dp'
-      ? Math.round((finalCost * DP_PERCENT) / 100)
-      : paymentPlan === 'pelunasan'
-        ? Math.round(finalCost)
-        : 0;
 
   const diagnosticRec = useMemo(
     () => buildDiagnosticRecommendationFromPath(diagnosticPath, services),
@@ -232,8 +220,8 @@ export function useBookingForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promosQuery.data, queryPromo]);
 
-  // Slot jam untuk bengkel & tanggal terpilih. Durasi total dikirim supaya cek bentrok
-  // memakai jendela waktu yang sama dengan validasi di POST /bookings.
+  // Slot jam untuk bengkel Depok & tanggal terpilih (maksimal 3 mobil per jam).
+  // Auto-refresh tiap 15 detik + Realtime saat ada booking baru/dibatalkan.
   const slotsQuery = useQuery<AvailableSlotsResponse>({
     queryKey: ['available-slots', selectedDate, selectedBranch, totalDuration],
     queryFn: () => {
@@ -242,6 +230,14 @@ export function useBookingForm() {
       if (totalDuration > 0) params.set('duration_minutes', String(Math.max(30, totalDuration)));
       return fetcher(`/bookings/available-slots?${params.toString()}`);
     },
+    enabled: !!selectedDate && !!selectedBranch,
+    refetchInterval: 15_000
+  });
+
+  useRealtimeRefresh({
+    channelName: `booking-slots-${selectedDate}-${selectedBranch}`,
+    tables: ['bookings'],
+    queryKeys: [['available-slots']],
     enabled: !!selectedDate && !!selectedBranch
   });
 
@@ -303,15 +299,13 @@ export function useBookingForm() {
   const hasServices = selectedServices.length > 0;
   const hasBranch = !!selectedBranch;
   const hasSchedule = !!selectedDate && !!selectedTime && availableSlots.length > 0;
-  const hasPayment = !!paymentPlan && !!paymentMethod;
 
   const allSteps: Array<Omit<BookingStep, 'number'>> = [
     { key: 'kendaraan', label: 'Kendaraan', done: hasVehicle },
     { key: 'diagnosa', label: 'Cek Kondisi', done: diagnosticDone },
     { key: 'layanan', label: 'Layanan', done: hasServices },
     { key: 'bengkel', label: 'Bengkel', done: hasBranch },
-    { key: 'jadwal', label: 'Jadwal', done: hasSchedule },
-    { key: 'pembayaran', label: 'Pembayaran', done: hasPayment }
+    { key: 'jadwal', label: 'Jadwal', done: hasSchedule }
   ];
   const steps: BookingStep[] = allSteps
     .filter((step) => !(singleBranch && step.key === 'bengkel'))
@@ -321,7 +315,6 @@ export function useBookingForm() {
   const serviceStepNumber = steps.find((s) => s.key === 'layanan')!.number;
   const branchStepNumber = steps.find((s) => s.key === 'bengkel')?.number ?? 4;
   const scheduleStepNumber = steps.find((s) => s.key === 'jadwal')!.number;
-  const paymentStepNumber = steps.find((s) => s.key === 'pembayaran')!.number;
 
   // Langkah aktif = langkah pertama yang belum lengkap; null berarti siap dikonfirmasi.
   const activeStep: BookingStepKey | null = steps.find((s) => !s.done)?.key ?? null;
@@ -337,8 +330,6 @@ export function useBookingForm() {
       if (selectedServices.length === 0) throw new Error('Pilih minimal satu layanan.');
       if (!selectedBranch) throw new Error('Pilih bengkel tujuan.');
       if (!selectedDate || !selectedTime) throw new Error('Tentukan tanggal dan jam kedatangan.');
-      if (!paymentPlan) throw new Error(`Pilih skema pembayaran (DP ${DP_PERCENT}% atau Pelunasan).`);
-      if (!paymentMethod) throw new Error('Pilih metode pembayaran (Transfer Bank atau QRIS KiPay).');
 
       // Jam slot adalah jam WIB, jadi digabung dengan offset +07:00 lalu dikirim sebagai ISO.
       const scheduledDateTime = new Date(`${selectedDate}T${selectedTime}:00+07:00`).toISOString();
@@ -352,22 +343,14 @@ export function useBookingForm() {
           scheduled_at: scheduledDateTime,
           complaint_notes: complaintNotes.trim() || null,
           promo_code: appliedPromo?.code ?? null,
-          payment_plan: paymentPlan,
-          payment_method: paymentMethod,
-          payment_ref: paymentRef.trim() || null,
           diagnostic_summary: diagnosticCompleted && !diagnosticSkipped ? diagnosticRec.summaryText : null
         })
       });
     },
     onSuccess: (data) => {
       if (!data) return;
-      if (paymentMethod === 'ewallet') {
-        toast.success('Booking dibuat. Menyiapkan kode QRIS KiPay...');
-        router.replace(`/bookings/${data.id}?pay=qris&plan=${paymentPlan}`);
-      } else {
-        toast.success('Booking & konfirmasi transfer dikirim. Menunggu verifikasi admin.');
-        router.replace(`/bookings/${data.id}`);
-      }
+      toast.success('Booking berhasil dikirim. Menunggu konfirmasi admin bengkel.');
+      router.replace(`/bookings/${data.id}`);
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Booking belum berhasil dibuat. Coba lagi.');
@@ -377,10 +360,10 @@ export function useBookingForm() {
   const isSubmitDisabled =
     bookMutation.isPending ||
     !hasVehicle ||
+    !diagnosticDone ||
     !hasServices ||
     !hasBranch ||
     !hasSchedule ||
-    !hasPayment ||
     slotsQuery.isLoading ||
     slotsQuery.isError;
 
@@ -399,11 +382,7 @@ export function useBookingForm() {
               ? 'Pilih bengkel tujuan.'
               : !selectedTime
                 ? 'Pilih jam kedatangan.'
-                : !paymentPlan
-                  ? `Pilih DP ${DP_PERCENT}% atau Pelunasan.`
-                  : !paymentMethod
-                    ? 'Pilih metode Transfer Bank atau QRIS KiPay.'
-                    : null;
+                : null;
 
   return {
     user,
@@ -437,14 +416,6 @@ export function useBookingForm() {
     finishDiagnosticTree,
     resetDiagnostic,
     skipDiagnostic,
-    // Pembayaran
-    paymentPlan,
-    setPaymentPlan,
-    paymentMethod,
-    setPaymentMethod,
-    paymentRef,
-    setPaymentRef,
-    payNowAmount,
     // Data
     vehicles,
     vLoading: vehiclesQuery.isLoading,
@@ -488,12 +459,10 @@ export function useBookingForm() {
     serviceStepNumber,
     branchStepNumber,
     scheduleStepNumber,
-    paymentStepNumber,
     hasVehicle,
     hasServices,
     hasBranch,
     hasSchedule,
-    hasPayment,
     // Aksi
     bookMutation,
     isSubmitDisabled,

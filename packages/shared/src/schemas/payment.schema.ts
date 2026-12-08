@@ -62,9 +62,18 @@ export const customerSubmitPaymentSchema = z.object({
   }),
   amount: z.number().positive('Jumlah pembayaran harus lebih dari 0'),
   midtrans_ref: z.string().trim().max(100, 'Referensi maksimal 100 karakter').optional().nullable(),
-  note: z.string().trim().max(300, 'Catatan maksimal 300 karakter').optional().nullable()
+  note: z.string().trim().max(300, 'Catatan maksimal 300 karakter').optional().nullable(),
+  simulate_paid: z.boolean().optional()
+});
+
+export const customerUpdatePendingPaymentSchema = z.object({
+  action: z.enum(['confirm_paid', 'cancel_pending'], {
+    errorMap: () => ({ message: 'Aksi pembayaran tidak dikenal' })
+  }),
+  payment_id: z.string().uuid('ID pembayaran tidak valid').optional()
 });
 
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type UpdatePaymentInput = z.infer<typeof updatePaymentSchema>;
 export type CustomerSubmitPaymentInput = z.infer<typeof customerSubmitPaymentSchema>;
+export type CustomerUpdatePendingPaymentInput = z.infer<typeof customerUpdatePendingPaymentSchema>;

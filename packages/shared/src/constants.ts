@@ -65,3 +65,32 @@ export type PaymentType = (typeof PAYMENT_TYPE)[number];
 
 export const PAYMENT_STATUS = ['pending', 'paid', 'failed'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUS)[number];
+
+/** ID cabang tunggal ServiceGo Depok (sesuai seed). */
+export const DEPOK_BRANCH_ID = '11111111-1111-1111-1111-111111111113';
+
+/** Kuota maksimal mobil per tanggal per slot jam (08:00–16:00) di cabang Depok. */
+export const DEPOK_SLOT_QUOTA = 3;
+
+/** Batas waktu pembayaran awal (DP atau lunas di awal) setelah booking dikonfirmasi admin. */
+export const INITIAL_PAYMENT_TIMEOUT_MINUTES = 5;
+export const INITIAL_PAYMENT_TIMEOUT_MS = INITIAL_PAYMENT_TIMEOUT_MINUTES * 60 * 1000;
+
+/**
+ * Bernilai true bila booking masih menunggu pembayaran awal (`dikonfirmasi`, belum ada pembayaran lunas,
+ * ada tagihan > 0) dan waktu sekarang telah melewati `deadlineAt`.
+ */
+export function isExpiredInitialPayment(
+  status: BookingStatus | string,
+  totalPaid: number,
+  totalTagihan: number,
+  deadlineAt: Date | string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (status !== 'dikonfirmasi' || totalPaid > 0 || totalTagihan <= 0 || deadlineAt == null) {
+    return false;
+  }
+  const deadlineMs = new Date(deadlineAt).getTime();
+  if (Number.isNaN(deadlineMs)) return false;
+  return now.getTime() >= deadlineMs;
+}

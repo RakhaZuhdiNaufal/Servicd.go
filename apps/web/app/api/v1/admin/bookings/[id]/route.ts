@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@servicego/database';
 import { apiSuccess, apiError, apiCatch } from '@/lib/response';
 import { getAuthenticatedUser } from '@/lib/auth';
+import { expireOverdueInitialPayments, getInitialPaymentDeadlineIso } from '@/lib/payment-expiration';
 
 // GET /api/v1/admin/bookings/:id
 // Detail satu booking untuk panel admin: pelanggan, kendaraan, cabang, layanan, mekanik, foto, dan riwayat status.
@@ -23,6 +24,8 @@ export async function GET(
     if (!/^[0-9a-f-]{36}$/i.test(id)) {
       return apiError('Booking tidak ditemukan', 404);
     }
+
+    await expireOverdueInitialPayments(id);
 
     const booking = await prisma.booking.findUnique({
       where: { id },
@@ -109,7 +112,13 @@ export async function GET(
       return apiError('Booking tidak ditemukan', 404);
     }
 
-    return apiSuccess(booking, 'Detail booking berhasil diambil');
+    return apiSuccess(
+      {
+        ...booking,
+        payment_deadline_at: getInitialPaymentDeadlineIso(booking)
+      },
+      'Detail booking berhasil diambil'
+    );
   } catch (error: any) {
     return apiCatch(error, 'Gagal mengambil detail booking');
   }

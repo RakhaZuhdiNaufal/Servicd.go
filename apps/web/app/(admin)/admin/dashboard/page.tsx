@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { bookingCode, formatRp } from '@/lib/format';
 import { StatusBadge } from '@/components/status-badge';
 import { Plate } from '@/components/customer/plate';
@@ -91,7 +92,13 @@ export default function DashboardPage() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<Summary>({
     queryKey: ['admin-dashboard'],
     queryFn: () => fetcher('/admin/dashboard/summary'),
-    refetchInterval: 60_000
+    refetchInterval: 15_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'admin-dashboard-realtime',
+    tables: ['bookings', 'payments'],
+    queryKeys: [['admin-dashboard']]
   });
   const unreadQuery = useSupportUnread(true, { live: false });
 
@@ -101,7 +108,7 @@ export default function DashboardPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Dashboard</h1>
           <p className="text-sm text-slate-600 dark:text-slate-400" aria-live="polite">
-            {isFetching ? 'Memperbarui data...' : 'Ringkasan bengkel, diperbarui tiap menit.'}
+            {isFetching ? 'Memperbarui data...' : 'Ringkasan bengkel, diperbarui otomatis.'}
           </p>
         </div>
         <Link

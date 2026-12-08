@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import { Car, Clock, Cog, Disc3, Droplets, Snowflake, Sparkles, Wrench, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 import { formatDuration, formatRp } from '@/lib/format';
@@ -120,7 +119,7 @@ export function ServiceSelector({
       description={
         filterByRecommendation
           ? 'Disaring dari jawaban diagnosa kendaraanmu. Pilih satu atau lebih layanan.'
-          : 'Boleh pilih lebih dari satu. Katalog lengkap juga bisa dilihat di Beranda.'
+          : 'Boleh pilih lebih dari satu layanan sesuai kebutuhan kendaraanmu.'
       }
       active={active}
       done={done}
@@ -157,22 +156,17 @@ export function ServiceSelector({
                 <Sparkles className="h-3.5 w-3.5 text-accent-600 dark:text-accent-500" aria-hidden />
                 {filterByRecommendation
                   ? `Menampilkan ${activeServices.length} layanan yang cocok dengan kondisi kendaraanmu.`
-                  : 'Menampilkan seluruh katalog layanan bengkel.'}
+                  : 'Menampilkan seluruh layanan bengkel.'}
               </span>
-              <div className="flex items-center gap-3">
-                {onToggleShowAll && (
-                  <button
-                    type="button"
-                    onClick={onToggleShowAll}
-                    className="font-semibold text-primary-700 hover:underline dark:text-primary-300"
-                  >
-                    {filterByRecommendation ? 'Lihat semua layanan' : 'Tampilkan yang sesuai saja'}
-                  </button>
-                )}
-                <Link href="/#harga" className="text-slate-600 hover:underline dark:text-slate-400">
-                  Katalog di Beranda
-                </Link>
-              </div>
+              {onToggleShowAll && (
+                <button
+                  type="button"
+                  onClick={onToggleShowAll}
+                  className="font-semibold text-primary-700 hover:underline dark:text-primary-300"
+                >
+                  {filterByRecommendation ? 'Lihat semua layanan' : 'Tampilkan yang sesuai saja'}
+                </button>
+              )}
             </div>
           )}
 

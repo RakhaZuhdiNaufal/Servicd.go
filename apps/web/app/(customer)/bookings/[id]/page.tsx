@@ -2,11 +2,12 @@
 
 import { use, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
 import {
+  AlertTriangle,
+  ArrowLeftRight,
   Banknote,
   CalendarDays,
   Check,
@@ -19,12 +20,15 @@ import {
   Phone,
   QrCode,
   Receipt,
+  ShieldCheck,
   Star,
-  UserRound
+  UserRound,
+  Wallet
 } from 'lucide-react';
 import { DP_PERCENT } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
-import { supabase } from '@/lib/supabase-client';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
+import { canShowPaymentOptions, canShowReceipt, canSwitchPaymentMethod } from '@/lib/booking-payment-flow';
 import { StatusBadge } from '@/components/status-badge';
 import { Plate } from '@/components/customer/plate';
 import { ErrorState, SkeletonBlock } from '@/components/customer/states';
@@ -52,6 +56,7 @@ interface Booking {
   photos?: Array<{ id: string; photo_url: string; stage: 'checkin' | 'checkout'; caption: string | null }>;
   review: { rating: number; comment: string | null } | null;
   payments?: Payment[];
+  payment_deadline_at?: string | null;
 }
 
 const PROGRESS: Array<{ status: BookingStatus; label: string }> = [
@@ -258,32 +263,194 @@ interface PayState {
   payment_type?: string;
 }
 
+const BANK_ACCOUNTS = [
+  { bank: 'BCA', number: '5460881230', holder: 'PT ServiceGo Otomotif Indonesia' },
+  { bank: 'Mandiri', number: '1240009812345', holder: 'PT ServiceGo Otomotif Indonesia' }
+] as const;
+
+/** Kartu rincian layanan yang dipesan beserta estimasi / biaya akhir. Selalu tampil di detail booking. */
+function ServiceBreakdownCard({ booking }: { booking: Booking }) {
+  const services = booking.booking_services ?? [];
+  const subtotal = services.reduce((sum, bs) => sum + Number(bs.price_at_booking ?? bs.service.price ?? 0), 0);
+  const totalTagihan = Math.round(Number(booking.final_cost ?? booking.estimated_cost));
+  const promoDiscount = booking.final_cost == null && subtotal > totalTagihan ? Math.round(subtotal - totalTagihan) : 0;
+
+  return (
+    <Card title="Rincian layanan" id="rincian-layanan">
+      {services.length === 0 ? (
+        <p className="text-sm text-slate-600 dark:text-slate-400">Belum ada layanan tercatat pada booking ini.</p>
+      ) : (
+        <div className="space-y-4">
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {services.map((bs, idx) => (
+              <li key={`${bs.service.name}-${idx}`} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                <span className="text-[15px] font-medium text-slate-900 dark:text-white">{bs.service.name}</span>
+                <span className="shrink-0 font-mono text-[15px] font-semibold text-slate-800 dark:text-slate-200">
+                  {formatRp(bs.price_at_booking ?? bs.service.price ?? 0)}
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <dl className="space-y-2 border-t border-slate-200 pt-4 text-sm dark:border-slate-800">
+            {promoDiscount > 0 && (
+              <>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-600 dark:text-slate-400">Subtotal layanan</dt>
+                  <dd className="font-mono text-slate-900 dark:text-white">{formatRp(subtotal)}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-600 dark:text-slate-400">Potongan promo</dt>
+                  <dd className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                    -{formatRp(promoDiscount)}
+                  </dd>
+                </div>
+              </>
+            )}
+            <div className="flex items-baseline justify-between gap-3 pt-1">
+              <dt className="text-[15px] font-bold text-slate-900 dark:text-white">
+                {booking.final_cost != null ? 'Total tagihan' : 'Estimasi total'}
+              </dt>
+              <dd className="font-mono text-lg font-bold text-slate-900 dark:text-white">{formatRp(totalTagihan)}</dd>
+            </div>
+          </dl>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 /**
- * Panel Pembayaran & Pelunasan terpadu:
+ * Panel Pembayaran & Pelunasan terpadu (hanya tampil setelah admin mengonfirmasi booking):
  * - Menampilkan total tagihan, sudah dibayar (DP/Lunas), dan sisa tagihan.
- * - Mendukung pembayaran QRIS otomatis (KiPay) baik untuk DP 30% maupun Pelunasan sisa.
- * - Mendukung Transfer Bank manual (BCA / Mandiri) yang diverifikasi admin via Lonceng.
+ * - Mendukung skema DP 30% maupun Pelunasan sisa.
+ * - Mendukung peralihan bebas antara QRIS dan Transfer Bank selama tagihan belum lunas.
+ * - Transfer Bank menyediakan simulasi langsung "Simulasikan Sudah Bayar" maupun pengiriman verifikasi admin.
  */
 function PayPanel({ booking }: { booking: Booking }) {
   const qc = useQueryClient();
-  const searchParams = useSearchParams();
-  const autoTriggeredRef = useRef(false);
-
-  const [qr, setQr] = useState<PayState | null>(null);
-  const [transferMode, setTransferMode] = useState<'dp' | 'pelunasan' | null>(null);
-  const [refCode, setRefCode] = useState('');
-  const [copiedBank, setCopiedBank] = useState(false);
 
   const payments = booking.payments ?? [];
   const totalTagihan = Math.round(Number(booking.final_cost ?? booking.estimated_cost));
-  const totalPaid = sudahDibayar(payments);
+  const totalPaid = Math.round(sudahDibayar(payments));
   const outstanding = Math.max(0, totalTagihan - totalPaid);
   const dp30Amount = Math.min(outstanding, Math.round((totalTagihan * DP_PERCENT) / 100));
   const progressPct = totalTagihan > 0 ? Math.min(100, Math.round((totalPaid / totalTagihan) * 100)) : 100;
-  const isCancelled = booking.status === 'dibatalkan';
 
-  const pendingManual = payments.filter((p) => p.status === 'pending' && p.method !== 'ewallet');
-  const pendingManualAmount = pendingManual.reduce((sum, p) => sum + Number(p.amount), 0);
+  const pendingQris = payments.find((p) => p.status === 'pending' && p.method === 'ewallet') ?? null;
+  const pendingTransfer = payments.find((p) => p.status === 'pending' && p.method === 'transfer') ?? null;
+
+  const showOptions = canShowPaymentOptions(booking.status, outstanding);
+  const allowSwitch = canSwitchPaymentMethod(booking.status, outstanding);
+  const showLunas = canShowReceipt(booking.status, totalPaid, outstanding, totalTagihan);
+
+  const [selectedPlan, setSelectedPlan] = useState<'dp' | 'pelunasan'>('pelunasan');
+  const [activeMethod, setActiveMethod] = useState<'ewallet' | 'transfer'>(() =>
+    pendingTransfer ? 'transfer' : 'ewallet'
+  );
+  const userSwitchedRef = useRef(false);
+  const [qr, setQr] = useState<PayState | null>(null);
+  const [transferNote, setTransferNote] = useState('');
+  const [copiedAcc, setCopiedAcc] = useState<string | null>(null);
+  const [isSyncingPayment, setIsSyncingPayment] = useState(false);
+
+  // Timer pembayaran awal 5 menit (aktif saat dikonfirmasi, belum ada pembayaran lunas, tagihan > 0).
+  const hasInitialDeadline =
+    booking.status === 'dikonfirmasi' && totalPaid === 0 && totalTagihan > 0 && Boolean(booking.payment_deadline_at);
+  const deadlineMs = hasInitialDeadline && booking.payment_deadline_at ? new Date(booking.payment_deadline_at).getTime() : null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const expiredFiredForDeadlineRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!hasInitialDeadline || deadlineMs == null || Number.isNaN(deadlineMs)) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasInitialDeadline, deadlineMs]);
+
+  const remainingMs =
+    hasInitialDeadline && deadlineMs != null && !Number.isNaN(deadlineMs) ? Math.max(0, deadlineMs - nowMs) : null;
+  const isCountdownExpired = remainingMs !== null && remainingMs === 0;
+  const remainingSecs = remainingMs !== null ? Math.ceil(remainingMs / 1000) : 0;
+  const countdownMm = String(Math.floor(remainingSecs / 60)).padStart(2, '0');
+  const countdownSs = String(remainingSecs % 60).padStart(2, '0');
+
+  useEffect(() => {
+    if (!isCountdownExpired || !booking.payment_deadline_at) return;
+    if (expiredFiredForDeadlineRef.current === booking.payment_deadline_at) return;
+    expiredFiredForDeadlineRef.current = booking.payment_deadline_at;
+
+    let cancelledEffect = false;
+    (async () => {
+      try {
+        const res = (await fetcher(`/bookings/${booking.id}/expire`, { method: 'POST' })) as { expired?: boolean };
+        if (res?.expired && !cancelledEffect) {
+          toast.error('Batas waktu pembayaran awal 5 menit telah habis. Booking dibatalkan.');
+        }
+      } catch {
+        // Akan tersinkron lewat refetch berikutnya
+      } finally {
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['booking', booking.id] }),
+          qc.invalidateQueries({ queryKey: ['bookings'] })
+        ]);
+      }
+    })();
+
+    return () => {
+      cancelledEffect = true;
+    };
+  }, [isCountdownExpired, booking.id, booking.payment_deadline_at, qc]);
+
+  useEffect(() => {
+    if (userSwitchedRef.current) return;
+    if (pendingTransfer) {
+      setActiveMethod('transfer');
+    } else if (pendingQris) {
+      setActiveMethod('ewallet');
+    }
+  }, [pendingTransfer, pendingQris]);
+
+  const canChooseDp = totalPaid === 0 && dp30Amount > 0 && dp30Amount < outstanding;
+  const effectivePlan: 'dp' | 'pelunasan' = canChooseDp ? selectedPlan : 'pelunasan';
+  const targetAmount = effectivePlan === 'dp' ? dp30Amount : outstanding;
+
+  const activePaymentType: 'dp' | 'pelunasan' =
+    activeMethod === 'ewallet'
+      ? qr?.payment_type === 'dp' || (qr == null && pendingQris?.payment_type === 'dp' && totalPaid === 0)
+        ? 'dp'
+        : qr || pendingQris
+          ? 'pelunasan'
+          : effectivePlan
+      : pendingTransfer
+        ? pendingTransfer.payment_type === 'dp' && totalPaid === 0
+          ? 'dp'
+          : 'pelunasan'
+        : effectivePlan;
+
+  const activePayAmount =
+    activeMethod === 'ewallet'
+      ? qr?.amount ?? (pendingQris ? Number(pendingQris.amount) : targetAmount)
+      : pendingTransfer
+        ? Number(pendingTransfer.amount)
+        : targetAmount;
+
+  const activeSchemeLabel =
+    activePaymentType === 'dp' ? `DP ${DP_PERCENT}%` : totalPaid > 0 ? 'Pelunasan Sisa' : 'Pelunasan 100%';
+
+  async function syncBookingQueries() {
+    setIsSyncingPayment(true);
+    try {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['booking', booking.id] }),
+        qc.invalidateQueries({ queryKey: ['bookings'] })
+      ]);
+    } finally {
+      setIsSyncingPayment(false);
+    }
+  }
 
   const createQris = useMutation({
     mutationFn: (paymentType: 'dp' | 'pelunasan') =>
@@ -291,14 +458,13 @@ function PayPanel({ booking }: { booking: Booking }) {
         method: 'POST',
         body: JSON.stringify({ payment_type: paymentType })
       }) as Promise<{ status: string } & Partial<PayState>>,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       if (data.status === 'paid') {
         toast.success('Pembayaran lunas. Terima kasih!');
-        qc.invalidateQueries({ queryKey: ['booking', booking.id] });
         setQr(null);
+        await syncBookingQueries();
         return;
       }
-      setTransferMode(null);
       setQr({
         trx_id: data.trx_id!,
         qr_url: data.qr_url!,
@@ -306,41 +472,76 @@ function PayPanel({ booking }: { booking: Booking }) {
         expires_at: data.expires_at!,
         payment_type: data.payment_type
       });
+      await syncBookingQueries();
     },
     onError: (e: Error) => toast.error(e.message)
   });
 
   const submitTransfer = useMutation({
-    mutationFn: (payload: { payment_type: 'dp' | 'pelunasan'; amount: number }) =>
+    mutationFn: (payload: { payment_type: 'dp' | 'pelunasan'; amount: number; simulate_paid: boolean }) =>
       fetcher(`/bookings/${booking.id}/payments`, {
         method: 'POST',
         body: JSON.stringify({
-          payment_type: payload.payment_type,
           method: 'transfer',
+          payment_type: payload.payment_type,
           amount: payload.amount,
-          midtrans_ref: refCode.trim() || null
+          note: transferNote.trim() || null,
+          midtrans_ref: transferNote.trim() || null,
+          simulate_paid: payload.simulate_paid
         })
       }),
-    onSuccess: () => {
-      toast.success('Konfirmasi transfer terkirim. Menunggu verifikasi admin.');
-      setTransferMode(null);
-      setRefCode('');
-      qc.invalidateQueries({ queryKey: ['booking', booking.id] });
+    onSuccess: async (_data, vars) => {
+      if (vars.simulate_paid) {
+        toast.success('Pembayaran Transfer Bank berhasil dikonfirmasi!');
+      } else {
+        toast.success('Konfirmasi transfer terkirim. Menunggu verifikasi admin.');
+      }
+      setTransferNote('');
+      setQr(null);
+      await syncBookingQueries();
     },
-    onError: (e: Error) => toast.error(e.message || 'Gagal mengirim konfirmasi transfer')
+    onError: (e: Error) => toast.error(e.message || 'Gagal memproses pembayaran Transfer Bank')
   });
 
-  // Auto-generate QRIS KiPay bila baru diarahkan dari checkout ?pay=qris&plan=dp|pelunasan
-  useEffect(() => {
-    if (autoTriggeredRef.current || isCancelled || outstanding <= 0 || pendingManual.length > 0) return;
-    if (searchParams.get('pay') === 'qris') {
-      autoTriggeredRef.current = true;
-      const plan = searchParams.get('plan') === 'dp' && totalPaid === 0 ? 'dp' : 'pelunasan';
-      createQris.mutate(plan);
-    }
-  }, [searchParams, isCancelled, outstanding, pendingManual.length, totalPaid, createQris]);
+  const confirmPendingTransfer = useMutation({
+    mutationFn: (paymentId: string) =>
+      fetcher(`/bookings/${booking.id}/payments`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'confirm_paid', payment_id: paymentId })
+      }),
+    onSuccess: async () => {
+      toast.success('Pembayaran Transfer Bank berhasil dikonfirmasi!');
+      await syncBookingQueries();
+    },
+    onError: (e: Error) => toast.error(e.message || 'Gagal mengonfirmasi pembayaran')
+  });
 
-  // Polling status: KiPay tidak kirim webhook ke localhost, jadi klien yang menanyakan.
+  const cancelPendingAndSwitch = useMutation({
+    mutationFn: () =>
+      fetcher(`/bookings/${booking.id}/payments`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'cancel_pending' })
+      }),
+    onSuccess: async () => {
+      userSwitchedRef.current = true;
+      setActiveMethod('ewallet');
+      setQr(null);
+      toast.info('Metode pembayaran dialihkan ke QRIS.');
+      await syncBookingQueries();
+    },
+    onError: (e: Error) => toast.error(e.message || 'Gagal mengganti metode pembayaran')
+  });
+
+  const isPaymentBusy =
+    isSyncingPayment ||
+    isCountdownExpired ||
+    outstanding <= 0 ||
+    createQris.isPending ||
+    submitTransfer.isPending ||
+    confirmPendingTransfer.isPending ||
+    cancelPendingAndSwitch.isPending;
+
+  // Polling status QRIS selama kode QR aktif.
   useEffect(() => {
     if (!qr) return;
     const timer = setInterval(async () => {
@@ -348,11 +549,18 @@ function PayPanel({ booking }: { booking: Booking }) {
         const data = (await fetcher(`/bookings/${booking.id}/pay`)) as { status: string };
         if (data.status === 'paid') {
           toast.success('Pembayaran diterima. Terima kasih!');
-          qc.invalidateQueries({ queryKey: ['booking', booking.id] });
           setQr(null);
+          await Promise.all([
+            qc.invalidateQueries({ queryKey: ['booking', booking.id] }),
+            qc.invalidateQueries({ queryKey: ['bookings'] })
+          ]);
         } else if (data.status === 'failed') {
           toast.error('QR kedaluwarsa atau pembayaran gagal. Coba buat ulang.');
           setQr(null);
+          await Promise.all([
+            qc.invalidateQueries({ queryKey: ['booking', booking.id] }),
+            qc.invalidateQueries({ queryKey: ['bookings'] })
+          ]);
         }
       } catch {
         /* abaikan sekali gagal, coba lagi di tick berikutnya */
@@ -361,12 +569,25 @@ function PayPanel({ booking }: { booking: Booking }) {
     return () => clearInterval(timer);
   }, [qr, booking.id, qc]);
 
-  const transferAmount = transferMode === 'dp' ? dp30Amount : outstanding;
+  function copyRekening(accNumber: string) {
+    navigator.clipboard?.writeText(accNumber).catch(() => {});
+    setCopiedAcc(accNumber);
+    setTimeout(() => setCopiedAcc(null), 1800);
+  }
 
-  function copyRekening() {
-    navigator.clipboard?.writeText('5460881230').catch(() => {});
-    setCopiedBank(true);
-    setTimeout(() => setCopiedBank(false), 1800);
+  function handleSelectMethod(next: 'ewallet' | 'transfer') {
+    userSwitchedRef.current = true;
+    setActiveMethod(next);
+    if (next === 'transfer') {
+      setQr(null);
+    }
+  }
+
+  function handleSelectPlan(plan: 'dp' | 'pelunasan') {
+    setSelectedPlan(plan);
+    if (qr && qr.payment_type !== plan) {
+      setQr(null);
+    }
   }
 
   return (
@@ -398,7 +619,7 @@ function PayPanel({ booking }: { booking: Booking }) {
         </div>
 
         {/* Progress bar pelunasan */}
-        {!isCancelled && totalTagihan > 0 && (
+        {totalTagihan > 0 && (
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs font-semibold text-slate-600 dark:text-slate-400">
               <span>Progres pelunasan</span>
@@ -414,180 +635,465 @@ function PayPanel({ booking }: { booking: Booking }) {
         )}
 
         {/* Status lunas penuh */}
-        {outstanding === 0 && totalPaid > 0 && !isCancelled && (
+        {showLunas && (
           <div className="flex items-center gap-2.5 rounded-ctl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden />
-            Seluruh tagihan servis telah lunas. Terima kasih!
+            {totalTagihan === 0
+              ? 'Tagihan Rp 0 (Lunas). Struk pembayaran sudah siap.'
+              : 'Seluruh tagihan servis telah lunas. Terima kasih!'}
           </div>
         )}
 
-        {/* Status transfer manual sedang menunggu verifikasi admin */}
-        {pendingManual.length > 0 && (
-          <div className="flex items-start gap-3 rounded-ctl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
-            <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
-            <div className="space-y-1 text-sm">
-              <p className="font-bold text-amber-950 dark:text-amber-200">
-                Pembayaran {PAYMENT_TYPE[pendingManual[0].payment_type]} menunggu verifikasi admin ({formatRp(pendingManualAmount)})
-              </p>
-              <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-300">
-                Metode: {PAYMENT_METHOD[pendingManual[0].method]}
-                {pendingManual[0].midtrans_ref ? ` · Ref: ${pendingManual[0].midtrans_ref}` : ''}. Status akan otomatis berubah setelah dicek kasir bengkel.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* QRIS KiPay Aktif */}
-        {!isCancelled && outstanding > 0 && pendingManual.length === 0 && qr && (
-          <div className="flex flex-col items-center gap-3 rounded-ctl border border-slate-200 bg-slate-50/80 p-5 dark:border-slate-800 dark:bg-slate-800/40">
-            <span className="rounded-full bg-primary-100 px-3 py-1 text-xs font-bold text-primary-800 dark:bg-primary-900/50 dark:text-primary-200">
-              {qr.payment_type === 'dp' ? `QRIS DP ${DP_PERCENT}%` : 'QRIS Pelunasan'} · {formatRp(qr.amount)}
-            </span>
-            <img
-              src={qr.qr_url}
-              alt="Kode QRIS pembayaran"
-              className="h-56 w-56 rounded-ctl border border-slate-200 bg-white object-contain p-2"
-            />
-            <p className="max-w-sm text-center text-sm text-slate-600 dark:text-slate-400">
-              Pindai kode QRIS di atas lewat GoPay, OVO, DANA, atau m-banking. Status otomatis diperbarui begitu pembayaran masuk.
-            </p>
-            <div className="flex flex-wrap items-center gap-4">
-              <span className="inline-flex items-center gap-2 text-sm text-slate-500">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Menunggu pembayaran…
-              </span>
-              <button
-                type="button"
-                onClick={() => setQr(null)}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900 hover:underline dark:text-slate-400 dark:hover:text-white"
+        {/* Pilihan skema & metode pembayaran (hanya saat masih ada sisa tagihan) */}
+        {showOptions && (
+          <div className="space-y-5 border-t border-slate-200 pt-5 dark:border-slate-800">
+            {/* Timer batas waktu pembayaran awal 5 menit */}
+            {hasInitialDeadline && remainingMs !== null && (
+              <div
+                role="timer"
+                aria-live="polite"
+                className={clsx(
+                  'flex flex-col gap-2 rounded-ctl border p-4 sm:flex-row sm:items-center sm:justify-between',
+                  remainingSecs <= 60
+                    ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200'
+                    : 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200'
+                )}
               >
-                Ganti metode / nominal
-              </button>
-            </div>
-          </div>
-        )}
+                <div className="flex items-start gap-2.5">
+                  <Clock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold">
+                      Batas waktu pembayaran awal: <span className="font-mono">{countdownMm}:{countdownSs}</span>
+                    </p>
+                    <p className="text-xs opacity-90">
+                      {isCountdownExpired
+                        ? 'Waktu pembayaran awal habis. Memproses pembatalan booking...'
+                        : 'Selesaikan DP atau pelunasan sebelum waktu habis agar booking tidak dibatalkan otomatis.'}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={clsx(
+                    'inline-flex shrink-0 items-center justify-center rounded-chip px-3 py-1 font-mono text-base font-extrabold',
+                    remainingSecs <= 60
+                      ? 'bg-red-600 text-white'
+                      : 'bg-amber-500 text-slate-950'
+                  )}
+                >
+                  {countdownMm}:{countdownSs}
+                </span>
+              </div>
+            )}
 
-        {/* Pilihan Bayar via QRIS KiPay atau Transfer Bank Manual */}
-        {!isCancelled && outstanding > 0 && pendingManual.length === 0 && !qr && !transferMode && (
-          <div className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <div className="space-y-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Bayar instan via QRIS (KiPay)
-              </p>
-              <div className="flex flex-wrap gap-2.5">
-                {totalPaid === 0 && dp30Amount < outstanding && (
+            {/* Banner Total yang harus dibayar (DP / Pelunasan) */}
+            <div className="rounded-ctl border-2 border-primary-600 bg-primary-50/90 p-4 dark:border-primary-500 dark:bg-primary-950/40">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center rounded-chip bg-primary-700 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white dark:bg-primary-600">
+                    {activeSchemeLabel}
+                  </span>
+                  <p className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">Total yang harus dibayar</p>
+                </div>
+                <p className="font-mono text-2xl font-extrabold text-primary-700 dark:text-primary-200 sm:text-[26px]">
+                  {formatRp(activePayAmount)}
+                </p>
+              </div>
+              <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-primary-200/80 pt-3 text-xs dark:border-primary-800/70">
+                <div>
+                  <dt className="text-slate-600 dark:text-slate-400">Total tagihan</dt>
+                  <dd className="mt-0.5 font-mono font-bold text-slate-900 dark:text-white">{formatRp(totalTagihan)}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-600 dark:text-slate-400">Sudah dibayar</dt>
+                  <dd className="mt-0.5 font-mono font-bold text-emerald-700 dark:text-emerald-300">{formatRp(totalPaid)}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-600 dark:text-slate-400">Sisa tagihan</dt>
+                  <dd className="mt-0.5 font-mono font-bold text-accent-700 dark:text-accent-400">{formatRp(outstanding)}</dd>
+                </div>
+              </dl>
+            </div>
+
+            {/* 1. Skema pembayaran */}
+            <fieldset className="space-y-2.5">
+              <legend className="text-sm font-bold text-slate-900 dark:text-white">1. Skema pembayaran</legend>
+              {canChooseDp ? (
+                <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Skema pembayaran">
                   <button
                     type="button"
-                    onClick={() => createQris.mutate('dp')}
-                    disabled={createQris.isPending}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-ctl border border-blue-600 bg-white px-5 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-60 dark:border-blue-500 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/40"
+                    role="radio"
+                    aria-checked={effectivePlan === 'dp'}
+                    onClick={() => handleSelectPlan('dp')}
+                    className={clsx(
+                      'flex flex-col items-start gap-1 rounded-ctl border p-3.5 text-left transition-colors',
+                      effectivePlan === 'dp'
+                        ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600 dark:border-primary-500 dark:bg-primary-900/40 dark:ring-primary-500'
+                        : 'border-slate-200 bg-white hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-500'
+                    )}
                   >
-                    {createQris.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <QrCode className="h-4 w-4" aria-hidden />}
-                    Bayar DP {DP_PERCENT}% ({formatRp(dp30Amount)})
+                    <span className="text-sm font-bold text-slate-900 dark:text-white">Bayar DP {DP_PERCENT}%</span>
+                    <span className="text-base font-extrabold text-primary-700 dark:text-primary-300">
+                      {formatRp(dp30Amount)}
+                    </span>
+                    <span className="text-xs text-slate-600 dark:text-slate-400">
+                      Sisa {formatRp(Math.max(0, outstanding - dp30Amount))} dilunasi menyusul
+                    </span>
                   </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={effectivePlan === 'pelunasan'}
+                    onClick={() => handleSelectPlan('pelunasan')}
+                    className={clsx(
+                      'flex flex-col items-start gap-1 rounded-ctl border p-3.5 text-left transition-colors',
+                      effectivePlan === 'pelunasan'
+                        ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600 dark:border-primary-500 dark:bg-primary-900/40 dark:ring-primary-500'
+                        : 'border-slate-200 bg-white hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-500'
+                    )}
+                  >
+                    <span className="text-sm font-bold text-slate-900 dark:text-white">Pelunasan Langsung (100%)</span>
+                    <span className="text-base font-extrabold text-primary-700 dark:text-primary-300">
+                      {formatRp(outstanding)}
+                    </span>
+                    <span className="text-xs text-slate-600 dark:text-slate-400">
+                      Sekali bayar langsung lunas
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3 rounded-ctl border border-primary-200 bg-primary-50/70 px-4 py-3 dark:border-primary-900/60 dark:bg-primary-950/30">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                      {totalPaid > 0 ? 'Pelunasan Sisa' : 'Pelunasan Langsung (100%)'}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {totalPaid > 0 ? 'DP sudah dibayar, tinggal melunasi sisa tagihan.' : 'Nominal sesuai total tagihan.'}
+                    </p>
+                  </div>
+                  <span className="text-base font-extrabold text-primary-700 dark:text-primary-300">
+                    {formatRp(outstanding)}
+                  </span>
+                </div>
+              )}
+            </fieldset>
+
+            {/* 2. Switcher 2-opsi Metode Pembayaran */}
+            {allowSwitch && (
+              <fieldset className="space-y-2.5">
+                <legend className="text-sm font-bold text-slate-900 dark:text-white">2. Pilih metode pembayaran</legend>
+                <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Metode pembayaran">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={activeMethod === 'ewallet'}
+                    onClick={() => handleSelectMethod('ewallet')}
+                    className={clsx(
+                      'flex items-center gap-3 rounded-ctl border p-3.5 text-left transition-colors',
+                      activeMethod === 'ewallet'
+                        ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600 dark:border-primary-500 dark:bg-primary-900/40 dark:ring-primary-500'
+                        : 'border-slate-200 bg-white hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-500'
+                    )}
+                  >
+                    <Wallet className="h-5 w-5 shrink-0 text-accent-600 dark:text-accent-500" aria-hidden />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">QRIS</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">GoPay, OVO, DANA, m-banking · Otomatis</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={activeMethod === 'transfer'}
+                    onClick={() => handleSelectMethod('transfer')}
+                    className={clsx(
+                      'flex items-center gap-3 rounded-ctl border p-3.5 text-left transition-colors',
+                      activeMethod === 'transfer'
+                        ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600 dark:border-primary-500 dark:bg-primary-900/40 dark:ring-primary-500'
+                        : 'border-slate-200 bg-white hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-500'
+                    )}
+                  >
+                    <Banknote className="h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">Transfer Bank</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">BCA / Mandiri · Konfirmasi langsung</p>
+                    </div>
+                  </button>
+                </div>
+              </fieldset>
+            )}
+
+            {/* 3A. Tampilan QRIS */}
+            {activeMethod === 'ewallet' && (
+              <div className="space-y-4 rounded-ctl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/40 sm:p-5">
+                {qr ? (
+                  <div className="flex flex-col items-center gap-3">
+                    <span className="rounded-full bg-primary-100 px-3 py-1 text-xs font-bold text-primary-800 dark:bg-primary-900/50 dark:text-primary-200">
+                      {qr.payment_type === 'dp' ? `QRIS DP ${DP_PERCENT}%` : 'QRIS Pelunasan'} · {formatRp(qr.amount)}
+                    </span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qr.qr_url}
+                      alt="Kode QRIS pembayaran"
+                      className="h-56 w-56 rounded-ctl border border-slate-200 bg-white object-contain p-2"
+                    />
+                    <p className="max-w-sm text-center text-sm text-slate-600 dark:text-slate-400">
+                      Pindai kode QRIS di atas lewat GoPay, OVO, DANA, atau m-banking. Status otomatis diperbarui begitu pembayaran masuk.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                      <span className="inline-flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Menunggu pembayaran…
+                      </span>
+                    </div>
+                  </div>
+                ) : pendingQris ? (
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-3 rounded-ctl border border-amber-200 bg-amber-50 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/30">
+                      <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                      <div className="space-y-1 text-sm">
+                        <p className="font-bold text-amber-950 dark:text-amber-200">
+                          QRIS Menunggu Pembayaran ({formatRp(Number(pendingQris.amount))})
+                        </p>
+                        <p className="text-xs text-amber-800 dark:text-amber-300">
+                          Kamu sudah membuat kode QRIS untuk {PAYMENT_TYPE[pendingQris.payment_type]}. Tampilkan ulang QRIS untuk melanjutkan scan atau pilih metode lain di atas.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2.5">
+                      <button
+                        type="button"
+                        disabled={isPaymentBusy}
+                        onClick={() =>
+                          createQris.mutate(
+                            pendingQris.payment_type === 'dp' && totalPaid === 0 ? 'dp' : 'pelunasan'
+                          )
+                        }
+                        className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-ctl bg-primary-600 px-5 text-sm font-bold text-white transition-colors hover:bg-primary-700 disabled:opacity-60"
+                      >
+                        {createQris.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <QrCode className="h-4 w-4" aria-hidden />
+                        )}
+                        {createQris.isPending ? 'Memuat QRIS…' : 'Tampilkan / Lanjutkan QRIS'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          Bayar instan lewat QRIS
+                        </p>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                          {effectivePlan === 'dp' ? `DP ${DP_PERCENT}%` : totalPaid > 0 ? 'Pelunasan Sisa' : 'Pelunasan 100%'} · Status terverifikasi otomatis setelah scan.
+                        </p>
+                      </div>
+                      <span className="text-lg font-extrabold text-slate-900 dark:text-white">
+                        {formatRp(targetAmount)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2.5">
+                      <button
+                        type="button"
+                        disabled={isPaymentBusy}
+                        onClick={() => createQris.mutate(effectivePlan)}
+                        className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-ctl bg-primary-600 px-5 text-sm font-bold text-white transition-colors hover:bg-primary-700 disabled:opacity-60"
+                      >
+                        {createQris.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <QrCode className="h-4 w-4" aria-hidden />
+                        )}
+                        {createQris.isPending ? 'Menyiapkan QRIS…' : `Buat Kode QRIS (${formatRp(targetAmount)})`}
+                      </button>
+                    </div>
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => createQris.mutate('pelunasan')}
-                  disabled={createQris.isPending}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-ctl bg-blue-600 px-5 text-sm font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
-                >
-                  {createQris.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <QrCode className="h-4 w-4" aria-hidden />}
-                  {createQris.isPending
-                    ? 'Menyiapkan QR…'
-                    : totalPaid > 0
-                      ? `Bayar Pelunasan Sisa via QRIS (${formatRp(outstanding)})`
-                      : `Bayar Lunas via QRIS (${formatRp(outstanding)})`}
-                </button>
+
+                {createQris.isError && (
+                  <p
+                    role="alert"
+                    className="rounded-ctl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+                  >
+                    {(createQris.error as Error)?.message || 'Gagal menyiapkan QRIS.'}
+                  </p>
+                )}
               </div>
-              {createQris.isError && (
-                <p
-                  role="alert"
-                  className="rounded-ctl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
-                >
-                  {(createQris.error as Error)?.message || 'Gagal menyiapkan QRIS.'}
-                </p>
-              )}
-            </div>
+            )}
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3 text-xs dark:border-slate-800">
-              <span className="text-slate-600 dark:text-slate-400">Lebih nyaman transfer bank manual?</span>
-              {totalPaid === 0 && dp30Amount < outstanding && (
-                <button
-                  type="button"
-                  onClick={() => setTransferMode('dp')}
-                  className="font-semibold text-primary-700 hover:underline dark:text-primary-300"
-                >
-                  Transfer DP {DP_PERCENT}%
-                </button>
-              )}
-              {totalPaid === 0 && dp30Amount < outstanding && <span className="text-slate-400">·</span>}
-              <button
-                type="button"
-                onClick={() => setTransferMode('pelunasan')}
-                className="font-semibold text-primary-700 hover:underline dark:text-primary-300"
-              >
-                {totalPaid > 0 ? 'Transfer Pelunasan Sisa' : 'Transfer Lunas'}
-              </button>
-            </div>
-          </div>
-        )}
+            {/* 3B. Tampilan Transfer Bank */}
+            {activeMethod === 'transfer' && (
+              <div className="space-y-4 rounded-ctl border border-primary-200 bg-slate-50 p-4 dark:border-primary-900/60 dark:bg-slate-800/40 sm:p-5">
+                {pendingTransfer ? (
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-3 rounded-ctl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
+                      <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                      <div className="space-y-1 text-sm">
+                        <p className="font-bold text-amber-950 dark:text-amber-200">
+                          Menunggu verifikasi admin · {PAYMENT_TYPE[pendingTransfer.payment_type]} ({formatRp(Number(pendingTransfer.amount))})
+                        </p>
+                        <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+                          Metode: {PAYMENT_METHOD[pendingTransfer.method]}
+                          {pendingTransfer.midtrans_ref ? ` · Ref: ${pendingTransfer.midtrans_ref}` : ''}.
+                          Kamu bisa langsung menyimulasikan sudah bayar atau memilih metode lain di atas.
+                        </p>
+                      </div>
+                    </div>
 
-        {/* Form Transfer Bank Manual (verifikasi admin) */}
-        {!isCancelled && outstanding > 0 && pendingManual.length === 0 && transferMode && (
-          <div className="space-y-4 rounded-ctl border border-primary-200 bg-slate-50 p-4 dark:border-primary-900/60 dark:bg-slate-800/40 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <Banknote className="h-4 w-4 text-primary-600" aria-hidden />
-                {transferMode === 'dp' ? `Transfer DP ${DP_PERCENT}%` : 'Transfer Pelunasan'} ·{' '}
-                <span className="text-accent-600 dark:text-accent-500">{formatRp(transferAmount)}</span>
-              </p>
-              <button
-                type="button"
-                onClick={() => setTransferMode(null)}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-              >
-                Batal
-              </button>
-            </div>
+                    <div className="flex flex-col gap-2.5 sm:flex-row">
+                      <button
+                        type="button"
+                        disabled={isPaymentBusy}
+                        onClick={() => confirmPendingTransfer.mutate(pendingTransfer.id)}
+                        className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-ctl bg-accent-500 px-5 text-sm font-bold text-slate-950 transition-colors hover:bg-accent-600 disabled:opacity-60"
+                      >
+                        {confirmPendingTransfer.isPending || isSyncingPayment ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4" aria-hidden />
+                        )}
+                        {confirmPendingTransfer.isPending || isSyncingPayment ? 'Memproses...' : 'Simulasikan Sudah Bayar'}
+                      </button>
 
-            <div className="flex items-center justify-between gap-2 rounded-ctl border border-slate-200 bg-white p-3 text-xs dark:border-slate-700 dark:bg-slate-900">
-              <div>
-                <p className="font-bold text-slate-900 dark:text-white">BCA 5460881230 · PT ServiceGo Otomotif</p>
-                <p className="text-slate-500 dark:text-slate-400">Transfer tepat sebesar {formatRp(transferAmount)}</p>
+                      <button
+                        type="button"
+                        disabled={isPaymentBusy}
+                        onClick={() => cancelPendingAndSwitch.mutate()}
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-ctl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
+                      >
+                        {cancelPendingAndSwitch.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <ArrowLeftRight className="h-4 w-4" aria-hidden />
+                        )}
+                        Ganti Metode Pembayaran
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-700">
+                      <p className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                        <Banknote className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
+                        {effectivePlan === 'dp'
+                          ? `Transfer DP ${DP_PERCENT}%`
+                          : totalPaid > 0
+                            ? 'Transfer Pelunasan Sisa'
+                            : 'Transfer Pelunasan'}
+                      </p>
+                      <span className="text-lg font-extrabold text-accent-600 dark:text-accent-500">
+                        {formatRp(targetAmount)}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Rekening tujuan resmi ServiceGo
+                      </p>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {BANK_ACCOUNTS.map((acc) => (
+                          <div
+                            key={acc.bank}
+                            className="flex items-center justify-between gap-2 rounded-ctl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-primary-700 dark:text-primary-300">{acc.bank}</p>
+                              <p className="font-mono text-sm font-bold text-slate-900 dark:text-white">{acc.number}</p>
+                              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{acc.holder}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => copyRekening(acc.number)}
+                              aria-label={`Salin rekening ${acc.bank}`}
+                              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-chip border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              {copiedAcc === acc.number ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                                  Tersalin
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5" aria-hidden />
+                                  Salin
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        Transfer tepat sebesar <strong className="text-slate-900 dark:text-white">{formatRp(targetAmount)}</strong>.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="transfer-note" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Nama pengirim / No. referensi transaksi (opsional)
+                      </label>
+                      <input
+                        id="transfer-note"
+                        type="text"
+                        value={transferNote}
+                        onChange={(e) => setTransferNote(e.target.value)}
+                        maxLength={100}
+                        placeholder="Misal: Budi BCA / Ref #1234"
+                        className="h-10 w-full rounded-ctl border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-2.5 sm:flex-row">
+                      <button
+                        type="button"
+                        disabled={isPaymentBusy}
+                        onClick={() =>
+                          submitTransfer.mutate({
+                            payment_type: effectivePlan,
+                            amount: targetAmount,
+                            simulate_paid: true
+                          })
+                        }
+                        className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-ctl bg-accent-500 px-5 text-sm font-bold text-slate-950 transition-colors hover:bg-accent-600 disabled:opacity-60"
+                      >
+                        {submitTransfer.isPending || isSyncingPayment ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4" aria-hidden />
+                        )}
+                        Simulasikan Sudah Bayar
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isPaymentBusy}
+                        onClick={() =>
+                          submitTransfer.mutate({
+                            payment_type: effectivePlan,
+                            amount: targetAmount,
+                            simulate_paid: false
+                          })
+                        }
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-ctl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
+                      >
+                        Kirim Konfirmasi (Verifikasi Admin)
+                      </button>
+                    </div>
+
+                    <p className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-400">
+                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden />
+                      <span>
+                        Pilih <strong>Simulasikan Sudah Bayar</strong> untuk langsung menandai pembayaran lunas, atau{' '}
+                        <strong>Kirim Konfirmasi (Verifikasi Admin)</strong> untuk dicek manual oleh kasir bengkel.
+                      </span>
+                    </p>
+                  </>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={copyRekening}
-                className="inline-flex h-8 items-center gap-1 rounded-chip border border-slate-200 px-2.5 font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
-              >
-                {copiedBank ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedBank ? 'Disalin' : 'Salin'}
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="pelunasan-ref" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Nama pengirim / No. referensi transaksi (opsional)
-              </label>
-              <input
-                id="pelunasan-ref"
-                type="text"
-                value={refCode}
-                onChange={(e) => setRefCode(e.target.value)}
-                placeholder="Misal: Budi BCA / Ref #1234"
-                className="h-10 w-full rounded-ctl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
-            </div>
-
-            <button
-              type="button"
-              disabled={submitTransfer.isPending}
-              onClick={() => submitTransfer.mutate({ payment_type: transferMode, amount: transferAmount })}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-ctl bg-accent-500 px-5 text-sm font-bold text-slate-950 transition-colors hover:bg-accent-600 disabled:opacity-60"
-            >
-              {submitTransfer.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-              {submitTransfer.isPending ? 'Mengirim konfirmasi...' : `Kirim Konfirmasi Transfer (${formatRp(transferAmount)})`}
-            </button>
+            )}
           </div>
         )}
       </div>
@@ -597,42 +1103,30 @@ function PayPanel({ booking }: { booking: Booking }) {
 
 export default function BookingDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const qc = useQueryClient();
 
   const { data: booking, isLoading, isError, error, refetch } = useQuery<Booking>({
     queryKey: ['booking', id],
     queryFn: () => fetcher(`/bookings/${id}`),
-    // Cadangan kalau Realtime tidak tersambung: cek ulang tiap 30 detik selama booking masih berjalan.
+    // Auto-refresh cepat (3s) saat countdown pembayaran awal atau QRIS pending aktif, selain itu 10s selama berjalan.
     refetchInterval: (q) => {
-      const s = q.state.data?.status;
-      return s === 'menunggu' || s === 'dikonfirmasi' || s === 'diproses' ? 30_000 : false;
+      const b = q.state.data;
+      if (!b) return false;
+      const s = b.status;
+      if (s !== 'menunggu' && s !== 'dikonfirmasi' && s !== 'diproses') return false;
+      const bPayments = b.payments ?? [];
+      const bPaid = Math.round(sudahDibayar(bPayments));
+      const bTotal = Math.round(Number(b.final_cost ?? b.estimated_cost));
+      const hasPendingQris = bPayments.some((p) => p.status === 'pending' && p.method === 'ewallet');
+      const hasActiveTimer = s === 'dikonfirmasi' && bPaid === 0 && bTotal > 0 && Boolean(b.payment_deadline_at);
+      return hasActiveTimer || hasPendingQris ? 3_000 : 10_000;
     }
   });
 
-  // Supabase Realtime: dengarkan perubahan baris booking ini lalu ambil ulang datanya.
-  useEffect(() => {
-    const channel = supabase
-      .channel(`booking-${id}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'bookings', filter: `id=eq.${id}` },
-        () => {
-          qc.invalidateQueries({ queryKey: ['booking', id] });
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'payments', filter: `booking_id=eq.${id}` },
-        () => {
-          qc.invalidateQueries({ queryKey: ['booking', id] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [id, qc]);
+  useRealtimeRefresh({
+    channelName: `customer-booking-${id}`,
+    tables: ['bookings', 'payments', 'booking_status_history', 'vehicle_condition_photos', 'reviews'],
+    queryKeys: [['booking', id], ['bookings']]
+  });
 
   if (isLoading) return <DetailSkeleton />;
 
@@ -650,6 +1144,14 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
   }
 
   const cancelled = booking.status === 'dibatalkan';
+  const payments = booking.payments ?? [];
+  const totalTagihan = Math.round(Number(booking.final_cost ?? booking.estimated_cost));
+  const totalPaid = Math.round(sudahDibayar(payments));
+  const outstanding = Math.max(0, totalTagihan - totalPaid);
+  const showPaymentPanel =
+    canShowPaymentOptions(booking.status, outstanding) ||
+    canShowReceipt(booking.status, totalPaid, outstanding, totalTagihan);
+  const showReceipt = canShowReceipt(booking.status, totalPaid, outstanding, totalTagihan);
   const currentIdx = PROGRESS.findIndex((p) => p.status === booking.status);
   const photos = booking.photos ?? [];
   const wa = booking.branch ? waNumber(booking.branch.phone) : null;
@@ -759,18 +1261,79 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {/* Rincian servis & pembayaran disajikan sebagai struk, sumbernya sama dengan
-              halaman /struk supaya tidak ada dua versi tampilan yang bisa berbeda. */}
-          <Struk booking={booking} />
+          <ServiceBreakdownCard booking={booking} />
 
-          <PayPanel booking={booking} />
+          {booking.status === 'menunggu' && (
+            <Card title="Pembayaran" id="pembayaran">
+              <div className="flex items-start gap-3 rounded-ctl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
+                <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-amber-950 dark:text-amber-200">
+                    Menunggu konfirmasi admin bengkel
+                  </p>
+                  <p className="text-sm leading-relaxed text-amber-900/90 dark:text-amber-300">
+                    Pilihan metode pembayaran akan muncul setelah admin mengonfirmasi booking kamu.
+                  </p>
+                </div>
+              </div>
+            </Card>
+          )}
 
-          <div className="flex justify-center">
-            <Link href={`/bookings/${booking.id}/struk`} className={btnSecondary}>
-              <Receipt className="h-4 w-4" aria-hidden />
-              Buka struk untuk dicetak
-            </Link>
-          </div>
+          {cancelled && (
+            <Card title="Booking dibatalkan" id="pembayaran">
+              <div className="space-y-4">
+                <div className="flex items-start gap-3 rounded-ctl border border-red-200 bg-red-50/80 p-4 dark:border-red-900/60 dark:bg-red-950/30">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-red-950 dark:text-red-200">
+                      {(booking.status_history ?? []).some((h) => h.status === 'dibatalkan' && /5 menit|waktu pembayaran/i.test(h.note ?? '')) ||
+                      payments.some((p) => p.status === 'failed' && /5 menit|waktu pembayaran/i.test(p.note ?? ''))
+                        ? 'Booking dibatalkan otomatis karena batas waktu pembayaran awal 5 menit telah habis.'
+                        : 'Booking ini telah dibatalkan.'}
+                    </p>
+                    <p className="text-xs leading-relaxed text-red-800 dark:text-red-300">
+                      Jika kamu masih ingin melakukan servis, silakan buat booking baru untuk jadwal yang tersedia.
+                    </p>
+                  </div>
+                </div>
+
+                {totalPaid > 0 && (
+                  <div className="flex items-start gap-3 rounded-ctl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50">
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-slate-600 dark:text-slate-300" aria-hidden />
+                    <div className="space-y-1 text-sm">
+                      <p className="font-bold text-slate-900 dark:text-white">
+                        DP sebesar {formatRp(totalPaid)} telah dibayar dan sedang diproses pengembaliannya oleh bengkel.
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        Hubungi bengkel bila membutuhkan informasi lebih lanjut terkait jadwal pengembalian dana.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <Link
+                  href="/booking/new"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-ctl bg-accent-500 px-5 text-sm font-bold text-slate-950 transition-colors hover:bg-accent-600"
+                >
+                  Buat booking baru
+                </Link>
+              </div>
+            </Card>
+          )}
+
+          {showPaymentPanel && <PayPanel booking={booking} />}
+
+          {showReceipt && (
+            <>
+              <Struk booking={booking} />
+              <div className="flex justify-center">
+                <Link href={`/bookings/${booking.id}/struk`} className={btnSecondary}>
+                  <Receipt className="h-4 w-4" aria-hidden />
+                  Buka struk untuk dicetak
+                </Link>
+              </div>
+            </>
+          )}
 
           {booking.complaint_notes && (
             <Card title="Keluhan yang kamu tulis">

@@ -1,9 +1,11 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@servicego/database';
-import { availableSlotsQuerySchema } from '@servicego/shared';
+import { prisma, BookingStatus } from '@servicego/database';
+import { availableSlotsQuerySchema, DEPOK_SLOT_QUOTA } from '@servicego/shared';
 import { apiSuccess, apiError, apiCatch } from '@/lib/response';
+import { findDepokBranch } from '@/lib/branch';
+import { countSlotCars } from '@/lib/capacity';
+import { expireOverdueInitialPayments } from '@/lib/payment-expiration';
 import { OPERATING_SLOTS, wibDateTime, wibDayRange } from '@/lib/wib';
-import { MIN_BOOKING_MINUTES, bookingDuration, maxConcurrent } from '@/lib/capacity';
 
 export async function GET(request: NextRequest) {
   try {
@@ -22,79 +24,57 @@ export async function GET(request: NextRequest) {
 
     const { date, branch_id } = parsed.data;
 
-    // Ambil kapasitas slot cabang jika branch_id diberikan, atau ambil default cabang pertama
-    let capacityPerSlot = 2;
-    if (branch_id) {
-      const branch = await prisma.branch.findUnique({
-        where: { id: branch_id }
-      });
-      if (branch) {
-        capacityPerSlot = branch.capacity_per_slot;
-      }
-    } else {
-      const defaultBranch = await prisma.branch.findFirst();
-      if (defaultBranch) {
-        capacityPerSlot = defaultBranch.capacity_per_slot;
-      }
+    const depokBranch = await findDepokBranch();
+    if (!depokBranch) {
+      return apiError('Cabang bengkel Depok belum tersedia', 404);
     }
 
-    // Rentang satu hari penuh dalam WIB (bukan UTC), sama dengan zona jam slot.
+    if (branch_id && branch_id !== depokBranch.id) {
+      return apiError('Layanan booking hanya tersedia di cabang Depok.', 422);
+    }
+
+    // Pastikan booking yang pembayaran awalnya sudah lewat 5 menit dibatalkan dulu
+    // supaya kuota slot jam langsung terbuka kembali.
+    await expireOverdueInitialPayments();
+
     const { start: startOfDay, end: endOfDay } = wibDayRange(date);
 
-    // Cari booking aktif (bukan dibatalkan) pada hari tersebut
     const existingBookings = await prisma.booking.findMany({
       where: {
-        scheduled_at: {
-          gte: startOfDay,
-          lte: endOfDay
-        },
-        status: {
-          not: 'dibatalkan'
-        },
-        ...(branch_id ? { branch_id } : {})
+        branch_id: depokBranch.id,
+        scheduled_at: { gte: startOfDay, lte: endOfDay },
+        status: { not: BookingStatus.dibatalkan }
       },
-      select: {
-        scheduled_at: true,
-        booking_services: { select: { service: { select: { duration_minutes: true } } } }
-      }
+      select: { scheduled_at: true }
     });
 
-    const intervals = existingBookings.map((b) => ({
-      start: b.scheduled_at,
-      durationMinutes: bookingDuration(b.booking_services.map((bs) => bs.service.duration_minutes))
-    }));
+    const existingScheduledAts = existingBookings.map((b) => b.scheduled_at);
 
-    // Durasi booking yang akan dibuat (total layanan terpilih). Rumus sama dengan POST /bookings.
-    const durationParam = parseInt(searchParams.get('duration_minutes') || '60', 10);
-    const durationMinutes = isNaN(durationParam) ? 60 : Math.max(MIN_BOOKING_MINUTES, durationParam);
-
-    // Hitung per slot jam
     const slots = OPERATING_SLOTS.map((timeStr) => {
-      // Jam slot adalah jam WIB, sama dengan yang dikirim form booking (offset +07:00).
       const slotTime = wibDateTime(date, timeStr);
       const isPast = slotTime.getTime() <= Date.now();
-
-      // Puncak booking yang berjalan bersamaan selama [slot, slot + durasi).
-      const bookedCount = maxConcurrent(intervals, slotTime, durationMinutes);
-
-      const remaining = isPast ? 0 : Math.max(0, capacityPerSlot - bookedCount);
+      const bookedCount = countSlotCars(existingScheduledAts, timeStr);
+      const remaining = isPast ? 0 : Math.max(0, DEPOK_SLOT_QUOTA - bookedCount);
 
       return {
         time: timeStr,
         scheduled_at: slotTime.toISOString(),
-        capacity: capacityPerSlot,
+        capacity: DEPOK_SLOT_QUOTA,
         booked: bookedCount,
         available: remaining,
         is_available: remaining > 0
       };
     });
 
-    return apiSuccess({
-      date,
-      branch_id: branch_id || null,
-      capacity_per_slot: capacityPerSlot,
-      slots
-    }, 'Informasi slot waktu tersedia berhasil diambil');
+    return apiSuccess(
+      {
+        date,
+        branch_id: depokBranch.id,
+        capacity_per_slot: DEPOK_SLOT_QUOTA,
+        slots
+      },
+      'Informasi slot waktu tersedia berhasil diambil'
+    );
   } catch (error: any) {
     return apiCatch(error, 'Gagal memeriksa slot waktu');
   }

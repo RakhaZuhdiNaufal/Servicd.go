@@ -10,7 +10,7 @@ interface BookingStepperProps {
 }
 
 /**
- * Penanda progres booking (3 langkah bila hanya ada satu bengkel, 4 bila perlu memilih bengkel),
+ * Penanda progres booking (4 langkah bila hanya ada satu bengkel, 5 bila perlu memilih bengkel),
  * memakai bahasa visual "garis atas" yang sama dengan bagian "Booking dalam tiga langkah" di landing.
  * Tiap langkah adalah link ke section-nya.
  */
@@ -20,9 +20,7 @@ export function BookingStepper({ steps, activeStep }: BookingStepperProps) {
       ? 'grid-cols-3'
       : steps.length === 4
         ? 'grid-cols-2 sm:grid-cols-4'
-        : steps.length === 5
-          ? 'grid-cols-2 sm:grid-cols-5'
-          : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6';
+        : 'grid-cols-2 sm:grid-cols-5';
 
   return (
     <nav aria-label="Langkah booking">

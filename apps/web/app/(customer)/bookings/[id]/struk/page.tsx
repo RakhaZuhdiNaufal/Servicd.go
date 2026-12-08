@@ -3,10 +3,13 @@
 import { use } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, Printer } from 'lucide-react';
+import { ChevronLeft, Printer, Receipt } from 'lucide-react';
 import { fetcher } from '@/lib/fetcher';
+import { canShowReceipt } from '@/lib/booking-payment-flow';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { ErrorState, SkeletonBlock } from '@/components/customer/states';
-import { btnSecondary } from '@/components/customer/ui';
+import { sudahDibayar } from '@/components/customer/payment';
+import { btnPrimary, btnSecondary, card } from '@/components/customer/ui';
 import { Struk, type StrukBooking } from '@/components/customer/struk';
 
 /** Halaman struk tersendiri: kertasnya saja, siap dicetak. */
@@ -14,7 +17,14 @@ export default function StrukPage({ params }: { params: Promise<{ id: string }> 
   const { id } = use(params);
   const { data: booking, isLoading, isError, error, refetch } = useQuery<StrukBooking>({
     queryKey: ['booking', id],
-    queryFn: () => fetcher(`/bookings/${id}`)
+    queryFn: () => fetcher(`/bookings/${id}`),
+    refetchInterval: 10_000
+  });
+
+  useRealtimeRefresh({
+    channelName: `customer-struk-${id}`,
+    tables: ['bookings', 'payments'],
+    queryKeys: [['booking', id]]
   });
 
   if (isLoading) {
@@ -34,6 +44,11 @@ export default function StrukPage({ params }: { params: Promise<{ id: string }> 
     );
   }
 
+  const totalTagihan = Math.round(Number(booking.final_cost ?? booking.estimated_cost));
+  const totalPaid = Math.round(sudahDibayar(booking.payments ?? []));
+  const outstanding = Math.max(0, totalTagihan - totalPaid);
+  const showReceipt = canShowReceipt(booking.status ?? 'dikonfirmasi', totalPaid, outstanding, totalTagihan);
+
   return (
     <div className="mx-auto max-w-sm space-y-5">
       {/* print:hidden supaya yang tercetak hanya kertas struknya. */}
@@ -45,13 +60,34 @@ export default function StrukPage({ params }: { params: Promise<{ id: string }> 
           <ChevronLeft className="h-5 w-5" aria-hidden />
           Detail booking
         </Link>
-        <button type="button" onClick={() => window.print()} className={btnSecondary}>
-          <Printer className="h-4 w-4" aria-hidden />
-          Cetak
-        </button>
+        {showReceipt && (
+          <button type="button" onClick={() => window.print()} className={btnSecondary}>
+            <Printer className="h-4 w-4" aria-hidden />
+            Cetak
+          </button>
+        )}
       </div>
 
-      <Struk booking={booking} />
+      {showReceipt ? (
+        <Struk booking={booking} />
+      ) : (
+        <div className={`${card} space-y-4 p-6 text-center`}>
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-ctl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            <Receipt className="h-6 w-6" aria-hidden />
+          </span>
+          <div className="space-y-1">
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white">Struk belum tersedia</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              {booking.status === 'dibatalkan'
+                ? 'Booking ini telah dibatalkan sehingga struk pembayaran tidak tersedia.'
+                : 'Struk pembayaran otomatis muncul setelah booking dikonfirmasi dan seluruh tagihan lunas.'}
+            </p>
+          </div>
+          <Link href={`/bookings/${booking.id}`} className={btnPrimary}>
+            Kembali ke detail booking
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

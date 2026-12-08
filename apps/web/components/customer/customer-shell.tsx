@@ -217,6 +217,13 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileMenuOpen]);
 
+  // Dengarkan event global agar halaman lain (mis. Pengaturan -> Bantuan) bisa membuka drawer CS.
+  useEffect(() => {
+    const onOpenSupport = () => setIsSupportOpen(true);
+    window.addEventListener('sg:open-support-chat', onOpenSupport);
+    return () => window.removeEventListener('sg:open-support-chat', onOpenSupport);
+  }, []);
+
   // Kontak footer diambil dari data bengkel asli (Supabase), bukan nomor karangan.
   const branchesQuery = useQuery<BranchContact[]>({
     queryKey: ['branches'],
@@ -477,8 +484,8 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      <footer className="bg-white dark:bg-slate-900">
-        <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
+      <footer className="mt-12 sm:mt-16 border-t border-slate-200 bg-slate-100/80 dark:border-slate-800 dark:bg-slate-950">
+        <div className="mx-auto max-w-[1440px] px-4 pt-14 pb-12 sm:px-6 lg:px-8">
           <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.9fr_1fr_1fr_1.5fr] lg:gap-12">
             <div className="space-y-4">
               <Wordmark />
@@ -531,7 +538,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div>
-              {branchesQuery.isLoading && <p className="text-sm text-slate-500">Memuat kontak bengkel...</p>}
+              {branchesQuery.isLoading && <p className="text-sm text-slate-600 dark:text-slate-400">Memuat kontak bengkel...</p>}
               {branchesQuery.isError && (
                 <p className="text-sm text-slate-600 dark:text-slate-400">Kontak bengkel belum bisa dimuat.</p>
               )}
@@ -542,7 +549,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 <div className="space-y-2.5 text-sm">
                   {branchesQuery.data[0].address && (
                     <p className="flex gap-2 text-slate-600 dark:text-slate-400">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
                       {branchesQuery.data[0].address}
                     </p>
                   )}
@@ -550,7 +557,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                     href={`tel:${branchesQuery.data[0].phone.replace(/[^0-9+]/g, '')}`}
                     className="flex items-center gap-2 text-slate-600 transition-colors hover:text-accent-600 dark:text-slate-400 dark:hover:text-accent-500"
                   >
-                    <Phone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                    <Phone className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
                     <span className="sr-only">Telepon </span>
                     <span className="font-mono text-[13px]">{branchesQuery.data[0].phone}</span>
                   </a>
@@ -572,18 +579,11 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 </ul>
               )}
               <p className="mt-2.5 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-                <Clock className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                <Clock className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
                 Buka setiap hari {FOOTER_JAM}
               </p>
             </div>
           </div>
-
-          {/* Hanya dirender saat ada isinya, supaya tidak menyisakan garis kosong. */}
-          {session && user?.email && (
-            <p className="mt-10 truncate border-t border-slate-200 pt-6 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
-              Masuk sebagai {user.email}
-            </p>
-          )}
         </div>
 
         <GiantWordmark />

@@ -18,6 +18,7 @@ import { clsx } from 'clsx';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase-client';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { formatRp } from '@/lib/format';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { CommandPalette } from '@/components/admin/command-palette';
@@ -161,7 +162,7 @@ function AdminBellPopover({ enabled, supportUnread }: { enabled: boolean; suppor
     queryKey: ['admin-notifications'],
     queryFn: () => fetcher('/admin/notifications'),
     enabled,
-    refetchInterval: 30_000
+    refetchInterval: 15_000
   });
 
   const markRead = useMutation({
@@ -169,18 +170,12 @@ function AdminBellPopover({ enabled, supportUnread }: { enabled: boolean; suppor
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-notifications'] })
   });
 
-  useEffect(() => {
-    if (!enabled) return;
-    const ch = supabase
-      .channel('admin-bell-payments')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments' }, () => {
-        qc.invalidateQueries({ queryKey: ['admin-notifications'] });
-      })
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
-  }, [enabled, qc]);
+  useRealtimeRefresh({
+    channelName: 'admin-bell-realtime',
+    tables: ['payments', 'bookings'],
+    queryKeys: [['admin-notifications']],
+    enabled
+  });
 
   useEffect(() => {
     if (!open) return;

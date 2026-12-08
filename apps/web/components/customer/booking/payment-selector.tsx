@@ -5,8 +5,10 @@ import { Banknote, Check, Copy, Info, QrCode, ShieldCheck, Wallet } from 'lucide
 import { clsx } from 'clsx';
 import { DP_PERCENT } from '@servicego/shared';
 import { formatRp } from '@/lib/format';
-import { BookingPaymentMethod, BookingPaymentPlan } from './types';
-import { StepSection, SelectIndicator } from './booking-stepper';
+import { SelectIndicator } from './booking-stepper';
+
+export type BookingPaymentPlan = 'dp' | 'pelunasan';
+export type BookingPaymentMethod = 'transfer' | 'ewallet';
 
 interface PaymentSelectorProps {
   number: number;
@@ -53,21 +55,51 @@ export function PaymentSelector({
   }
 
   return (
-    <StepSection
-      stepKey="pembayaran"
-      number={number}
-      title="Pilih skema & metode pembayaran"
-      description="Setiap booking wajib memilih DP 30% atau Pelunasan langsung. Pembayaran diverifikasi oleh admin bengkel."
-      active={active}
-      done={done}
-      aside={
-        payNow > 0 ? (
-          <span className="text-[15px] font-bold text-accent-600 dark:text-accent-500">
-            Bayar {formatRp(payNow)}
-          </span>
-        ) : undefined
-      }
+    <section
+      id="langkah-pembayaran"
+      aria-labelledby="langkah-pembayaran-judul"
+      className={clsx(
+        'scroll-mt-24 rounded-[20px] border bg-white p-5 transition-colors dark:bg-slate-900 sm:p-7',
+        active
+          ? 'border-primary-600 ring-1 ring-primary-600 dark:border-primary-500 dark:ring-primary-500'
+          : 'border-slate-200 dark:border-slate-800'
+      )}
     >
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <span
+            className={clsx(
+              'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold',
+              done
+                ? 'bg-primary-600 text-white'
+                : active
+                  ? 'border-2 border-primary-600 text-primary-700 dark:border-primary-500 dark:text-primary-100'
+                  : 'border border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-400'
+            )}
+            aria-hidden
+          >
+            {done ? <Check className="h-4 w-4" strokeWidth={3} /> : number}
+          </span>
+          <div className="min-w-0">
+            <h2
+              id="langkah-pembayaran-judul"
+              className="text-[20px] font-bold leading-tight tracking-[-0.01em] text-slate-900 dark:text-white sm:text-[24px]"
+            >
+              Pilih skema & metode pembayaran
+            </h2>
+            <p className="mt-1 text-[15px] text-slate-600 dark:text-slate-400">
+              Setiap booking dapat memilih DP 30% atau Pelunasan langsung. Pembayaran diverifikasi oleh admin bengkel.
+            </p>
+          </div>
+        </div>
+        {payNow > 0 && (
+          <div className="shrink-0">
+            <span className="text-[15px] font-bold text-accent-600 dark:text-accent-500">
+              Bayar {formatRp(payNow)}
+            </span>
+          </div>
+        )}
+      </div>
       {!hasServices ? (
         <div className="rounded-ctl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
           Pilih layanan terlebih dahulu untuk melihat nominal DP {DP_PERCENT}% dan Pelunasan penuh.
@@ -181,7 +213,7 @@ export function PaymentSelector({
                 <SelectIndicator selected={paymentMethod === 'ewallet'} />
                 <Wallet className="h-5 w-5 shrink-0 text-accent-600 dark:text-accent-500" aria-hidden />
                 <div className="min-w-0">
-                  <p className="text-[15px] font-semibold text-slate-900 dark:text-white">QRIS Otomatis (KiPay)</p>
+                  <p className="text-[15px] font-semibold text-slate-900 dark:text-white">QRIS Otomatis</p>
                   <p className="text-xs text-slate-600 dark:text-slate-400">GoPay, OVO, DANA, m-banking · Verifikasi instan</p>
                 </div>
               </button>
@@ -261,7 +293,7 @@ export function PaymentSelector({
                   </div>
                   <div className="space-y-1 text-sm">
                     <p className="font-bold text-slate-900 dark:text-white">
-                      QRIS Dinamis KiPay Siap Dibuat
+                      QRIS Dinamis Siap Dibuat
                     </p>
                     <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                       Setelah booking dikonfirmasi, kode QRIS senilai{' '}
@@ -275,7 +307,7 @@ export function PaymentSelector({
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden />
                 <span>
                   {paymentMethod === 'ewallet'
-                    ? 'Pembayaran QRIS KiPay terverifikasi otomatis begitu kamu selesai scan.'
+                    ? 'Pembayaran QRIS terverifikasi otomatis begitu kamu selesai scan.'
                     : 'Setelah kamu klik Konfirmasi & kirim, data booking beserta konfirmasi transfer langsung masuk ke antrean verifikasi admin.'}
                   {paymentPlan === 'dp' && (
                     <> Bila booking dibatalkan oleh pihak bengkel, dana DP (Uang Hangat) akan dikembalikan penuh.</>
@@ -293,6 +325,6 @@ export function PaymentSelector({
           )}
         </div>
       )}
-    </StepSection>
+    </section>
   );
 }

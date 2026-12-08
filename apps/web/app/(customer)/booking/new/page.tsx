@@ -11,7 +11,6 @@ import {
   ServiceSelector,
   BranchSelector,
   SchedulePicker,
-  PaymentSelector,
   BookingSummary,
   MobileBookingBar,
   PromoField,
@@ -45,9 +44,6 @@ function BookingNewPageContent() {
     promoDiscount: f.promoDiscount,
     finalCost: f.finalCost,
     appliedPromo: f.appliedPromo,
-    paymentPlan: f.paymentPlan,
-    paymentMethod: f.paymentMethod,
-    payNowAmount: f.payNowAmount,
     isGuest,
     loginHref: f.loginHref,
     isSubmitting: f.bookMutation.isPending,
@@ -75,7 +71,7 @@ function BookingNewPageContent() {
               Booking servis
             </h1>
             <p className="text-[17px] leading-relaxed text-slate-600 dark:text-slate-400">
-              Cek kondisi kendaraan lewat 5 pertanyaan singkat supaya layanan yang tampil pas kebutuhanmu, lalu pilih DP 30% atau Pelunasan langsung.
+              Cek kondisi kendaraan lewat 5 pertanyaan singkat supaya layanan yang tampil pas kebutuhanmu, pilih jadwal, lalu kirim untuk dikonfirmasi admin bengkel.
             </p>
           </div>
           <Link
@@ -164,20 +160,6 @@ function BookingNewPageContent() {
             onRetrySlots={() => f.refetchSlots()}
             active={f.activeStep === 'jadwal'}
             done={f.hasSchedule}
-          />
-
-          <PaymentSelector
-            number={f.paymentStepNumber}
-            finalCost={f.finalCost}
-            hasServices={f.hasServices}
-            paymentPlan={f.paymentPlan}
-            onSelectPlan={f.setPaymentPlan}
-            paymentMethod={f.paymentMethod}
-            onSelectMethod={f.setPaymentMethod}
-            paymentRef={f.paymentRef}
-            onPaymentRefChange={f.setPaymentRef}
-            active={f.activeStep === 'pembayaran'}
-            done={f.hasPayment}
           />
 
           {/* Mobile: rincian akhir sebelum konfirmasi (di desktop ada di kolom kanan). */}

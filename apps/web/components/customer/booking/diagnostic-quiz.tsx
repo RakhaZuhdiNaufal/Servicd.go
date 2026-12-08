@@ -1092,24 +1092,29 @@ export function DiagnosticQuiz({
         <div
           role="status"
           aria-live="polite"
-          className="flex flex-col items-center justify-center gap-5 rounded-ctl border border-primary-200 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 px-6 py-10 text-center text-white dark:border-slate-700"
+          className="flex flex-col items-center justify-center gap-5 rounded-ctl border border-slate-200 bg-gradient-to-br from-slate-50 via-white to-orange-50/50 px-6 py-10 text-center text-slate-900 dark:border-slate-700 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 dark:text-white"
         >
           <div className="relative flex h-16 w-16 items-center justify-center">
             <span className="absolute inset-0 animate-ping rounded-full bg-accent-500/25" aria-hidden />
-            <span className="absolute inset-1 animate-spin rounded-full border-2 border-white/15 border-t-accent-500" aria-hidden />
-            <span className="relative flex h-10 w-10 items-center justify-center rounded-full bg-accent-500/20 text-accent-500">
+            <span
+              className="absolute inset-1 animate-spin rounded-full border-2 border-slate-200 border-t-accent-500 dark:border-white/15"
+              aria-hidden
+            />
+            <span className="relative flex h-10 w-10 items-center justify-center rounded-full bg-accent-500/15 text-accent-600 dark:bg-accent-500/20 dark:text-accent-500">
               <Sparkles className="h-5 w-5 animate-pulse" aria-hidden />
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <p className="text-base font-bold tracking-tight text-white">Menganalisis Kondisi Kendaraan</p>
-            <p className="text-sm text-slate-300 transition-opacity duration-300">
+            <p className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+              Menganalisis Kondisi Kendaraan
+            </p>
+            <p className="text-sm text-slate-600 transition-opacity duration-300 dark:text-slate-300">
               {ANALYZING_MESSAGES[analyzePhase]}
             </p>
           </div>
 
-          <div className="h-1.5 w-56 overflow-hidden rounded-full bg-white/15">
+          <div className="h-1.5 w-56 overflow-hidden rounded-full bg-slate-200 dark:bg-white/15">
             <div
               className="h-full rounded-full bg-gradient-to-r from-accent-500 to-amber-400 transition-all duration-500 ease-out"
               style={{ width: analyzePhase === 0 ? '35%' : analyzePhase === 1 ? '72%' : '100%' }}
