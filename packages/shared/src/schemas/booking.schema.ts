@@ -7,7 +7,11 @@ export const createBookingSchema = z.object({
   scheduled_at: z.string().datetime({ message: 'Format tanggal/waktu harus ISO-8601 (contoh: 2026-09-10T09:00:00Z)' }),
   complaint_notes: z.string().optional().nullable(),
   branch_id: z.string().uuid('ID cabang tidak valid').optional().nullable(),
-  promo_code: z.string().trim().max(32, 'Kode promo terlalu panjang').optional().nullable()
+  promo_code: z.string().trim().max(32, 'Kode promo terlalu panjang').optional().nullable(),
+  payment_plan: z.enum(['dp', 'pelunasan']).optional(),
+  payment_method: z.enum(['tunai', 'transfer', 'kartu', 'ewallet']).optional(),
+  payment_ref: z.string().trim().max(100, 'Referensi pembayaran maksimal 100 karakter').optional().nullable(),
+  diagnostic_summary: z.string().trim().max(500).optional().nullable()
 });
 
 export const updateBookingStatusSchema = z.object({

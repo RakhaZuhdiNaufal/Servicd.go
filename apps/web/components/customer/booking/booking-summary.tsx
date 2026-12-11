@@ -174,7 +174,7 @@ export function ConfirmButton({
           Membuat booking...
         </>
       ) : (
-        'Konfirmasi booking'
+        'Konfirmasi & kirim'
       )}
     </button>
   );
@@ -252,7 +252,7 @@ export function SummaryDetails({
   );
 }
 
-/** Blok biaya di panel gelap: subtotal, potongan promo, dan estimasi akhir. */
+/** Blok biaya di panel gelap: subtotal, potongan promo, dan estimasi total servis. */
 function CostBlock({
   totalCost,
   totalDuration,
@@ -261,9 +261,9 @@ function CostBlock({
   appliedPromo
 }: Pick<SummaryData, 'totalCost' | 'totalDuration' | 'promoDiscount' | 'finalCost' | 'appliedPromo'>) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       {appliedPromo && totalCost > 0 && (
-        <dl className="mb-3 space-y-1.5 border-b border-slate-700 pb-3 text-sm">
+        <dl className="mb-2 space-y-1.5 border-b border-slate-700 pb-2.5 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="text-slate-300">Subtotal layanan</dt>
             <dd className="text-white">{formatRp(totalCost)}</dd>
@@ -274,11 +274,17 @@ function CostBlock({
           </div>
         </dl>
       )}
-      <p className="text-sm font-semibold text-slate-300">Estimasi biaya</p>
-      <p className="text-[32px] font-bold leading-tight tracking-[-0.015em] text-white">{formatRp(finalCost)}</p>
+
+      <div className="pt-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent-500">Estimasi biaya</p>
+        <p className="text-[32px] font-bold leading-tight tracking-[-0.015em] text-white">
+          {formatRp(finalCost)}
+        </p>
+      </div>
+
       <p className="text-[13px] leading-relaxed text-slate-300">
         {totalDuration > 0 ? `Perkiraan pengerjaan ${formatDuration(totalDuration)}. ` : ''}
-        Biaya akhir bisa berubah setelah mekanik memeriksa kendaraan.
+        Metode pembayaran (QRIS atau Transfer Bank) dipilih setelah admin mengonfirmasi booking.
       </p>
     </div>
   );
@@ -289,7 +295,16 @@ function CostBlock({
  * estimasi dan tombol konfirmasi: jeda ritme halaman dan titik fokus aksi utama.
  */
 export function BookingSummary(props: SummaryData & ActionProps & { promo: PromoFieldProps }) {
-  const { totalCost, totalDuration, promoDiscount, finalCost, appliedPromo, missingHint, promo, ...rest } = props;
+  const {
+    totalCost,
+    totalDuration,
+    promoDiscount,
+    finalCost,
+    appliedPromo,
+    missingHint,
+    promo,
+    ...rest
+  } = props;
   return (
     <aside
       aria-label="Ringkasan booking"
@@ -323,7 +338,14 @@ export function BookingSummary(props: SummaryData & ActionProps & { promo: Promo
 
 /** Bar ringkas di bawah layar (mobile), di atas navigasi bawah. */
 export function MobileBookingBar(props: SummaryData & ActionProps) {
-  const { totalCost, totalDuration, finalCost, appliedPromo, promoDiscount, activeServicesList, missingHint, ...rest } = props;
+  const {
+    totalDuration,
+    finalCost,
+    appliedPromo,
+    activeServicesList,
+    missingHint,
+    ...rest
+  } = props;
   return (
     <div
       aria-label="Ringkasan biaya"
@@ -333,14 +355,15 @@ export function MobileBookingBar(props: SummaryData & ActionProps) {
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[13px] text-slate-600 dark:text-slate-400">
-            Estimasi{activeServicesList.length > 0 ? `, ${activeServicesList.length} layanan` : ''}
-            {appliedPromo ? `, diskon ${appliedPromo.discount_percent}%` : ''}
+            Estimasi biaya
+            {activeServicesList.length > 0 ? ` · ${activeServicesList.length} layanan` : ''}
+            {appliedPromo ? ` · -${appliedPromo.discount_percent}%` : ''}
           </p>
           <p className="truncate text-xl font-bold tracking-[-0.01em] text-slate-900 dark:text-white">
             {formatRp(finalCost)}
           </p>
           <p className="truncate text-[13px] text-slate-600 dark:text-slate-400">
-            {missingHint ?? (totalDuration > 0 ? `Sekitar ${formatDuration(totalDuration)}` : 'Siap dikonfirmasi')}
+            {missingHint ?? (totalDuration > 0 ? `Sekitar ${formatDuration(totalDuration)}` : 'Bayar setelah konfirmasi admin')}
           </p>
         </div>
         <ConfirmButton {...rest} compact className="shrink-0" />

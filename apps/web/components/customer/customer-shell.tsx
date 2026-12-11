@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Home, Clock, Newspaper, User, Wrench, Headphones, CalendarPlus, MapPin, Phone, PlayCircle, Settings } from 'lucide-react';
+import { Home, Clock, Newspaper, User, Wrench, Headphones, CalendarPlus, MapPin, Menu, Phone, PlayCircle, Settings, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useAuth } from '@/lib/auth-context';
 import { fetcher } from '@/lib/fetcher';
@@ -39,11 +39,20 @@ const TAB_HP = [
 
 const FOOTER_EXPLORE = [
   { href: '/#harga', label: 'Harga layanan' },
-  { href: '/#cara', label: 'Cara kerja' },
-  { href: '/#lokasi', label: 'Lokasi bengkel' },
   { href: '/#promo', label: 'Promo' },
+  { href: '/#lokasi', label: 'Lokasi bengkel' },
+  { href: '/#testimoni', label: 'Testimoni' },
+  { href: '/#cara', label: 'Cara kerja' },
   { href: '/booking/new', label: 'Booking servis' }
 ];
+
+const LANDING_NAV = [
+  { href: '/#harga', id: 'harga', label: 'Harga' },
+  { href: '/#promo', id: 'promo', label: 'Promo' },
+  { href: '/#lokasi', id: 'lokasi', label: 'Lokasi' },
+  { href: '/#testimoni', id: 'testimoni', label: 'Testimoni' },
+  { href: '/#cara', id: 'cara', label: 'Cara Kerja' }
+] as const;
 
 const FOOTER_JAM = `${OPERATING_SLOTS[0].replace(':', '.')} - ${OPERATING_SLOTS[OPERATING_SLOTS.length - 1].replace(':', '.')} WIB`;
 
@@ -116,13 +125,16 @@ function SplashScreen({ label }: { label?: string }) {
   );
 }
 
-function Wordmark({ isTransparent = false }: { isTransparent?: boolean }) {
+function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
     <Link href="/" className="flex items-center rounded-chip shrink-0 group py-1" aria-label="ServiceGo, ke Beranda">
       <img
         src="/logo-servicego-full.png?v=6"
         alt="ServiceGo Logo"
-        className="h-11 sm:h-14 w-auto object-contain transition-transform duration-300 group-hover:scale-105 drop-shadow-md"
+        className={clsx(
+          'w-auto object-contain transition-all duration-300 group-hover:scale-105 drop-shadow-md',
+          compact ? 'h-9 sm:h-11' : 'h-11 sm:h-14'
+        )}
       />
     </Link>
   );
@@ -133,10 +145,14 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { session, loading, user } = useAuth();
   const [isSupportOpen, setIsSupportOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isAuthPage = pathname === '/login' || pathname === '/register';
   const isPublicPage =
     isAuthPage || pathname === '/' || pathname.startsWith('/services/') || pathname.startsWith('/booking/');
+  const isHome = pathname === '/' && !session;
 
   // Auth guard: hanya untuk halaman non-publik
   useEffect(() => {
@@ -145,6 +161,68 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
       router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     }
   }, [loading, session, router, isPublicPage]);
+
+  // Pantau posisi scroll untuk floating navbar & IntersectionObserver untuk scroll-spy section aktif.
+  useEffect(() => {
+    if (!isHome) {
+      setScrolled(false);
+      setActiveSection(null);
+      setMobileMenuOpen(false);
+      return;
+    }
+
+    const onScroll = () => {
+      const nextScrolled = window.scrollY > 36;
+      setScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+      if (window.scrollY < 240) {
+        setActiveSection((prev) => (prev === null ? prev : null));
+      }
+    };
+
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+
+    const sectionIds = ['harga', 'promo', 'lokasi', 'testimoni', 'cara'] as const;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (window.scrollY < 240) return;
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          setActiveSection(visible[0].target.id);
+        }
+      },
+      { rootMargin: '-28% 0px -55% 0px', threshold: 0 }
+    );
+
+    for (const id of sectionIds) {
+      const el = document.getElementById(id);
+      if (el) io.observe(el);
+    }
+
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      io.disconnect();
+    };
+  }, [isHome]);
+
+  // Tutup menu mobile saat ESC ditekan.
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
+
+  // Dengarkan event global agar halaman lain (mis. Pengaturan -> Bantuan) bisa membuka drawer CS.
+  useEffect(() => {
+    const onOpenSupport = () => setIsSupportOpen(true);
+    window.addEventListener('sg:open-support-chat', onOpenSupport);
+    return () => window.removeEventListener('sg:open-support-chat', onOpenSupport);
+  }, []);
 
   // Kontak footer diambil dari data bengkel asli (Supabase), bukan nomor karangan.
   const branchesQuery = useQuery<BranchContact[]>({
@@ -171,9 +249,6 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
   }
 
   const onBookingFlow = pathname.startsWith('/booking/');
-  // Header transparan + konten full-bleed hanya untuk landing tamu; dashboard pelanggan
-  // butuh header biasa, kalau tidak judulnya tertimpa logo.
-  const isHome = pathname === '/' && !session;
 
   return (
     <div className="min-h-screen bg-[var(--bg-base)] flex flex-col">
@@ -186,15 +261,27 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
 
       <header
         className={clsx(
-          'z-40 transition-colors',
+          'z-40 transition-[padding] duration-300',
           isHome
-            ? 'absolute top-0 inset-x-0 bg-transparent border-none'
+            ? clsx(
+                'fixed inset-x-0 top-0 pointer-events-none',
+                scrolled ? 'px-3 pt-3 sm:px-6' : 'px-0 pt-0'
+              )
             : 'sticky top-0 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
         )}
       >
-        <div className="relative mx-auto flex h-16 sm:h-20 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div
+          className={clsx(
+            'pointer-events-auto relative mx-auto flex items-center justify-between gap-3 transition-[max-width,height,padding,border-radius,background-color,border-color,box-shadow] duration-300 ease-out',
+            isHome
+              ? scrolled
+                ? 'h-14 sm:h-16 max-w-[1280px] rounded-2xl border border-white/15 bg-slate-950/92 px-4 sm:px-6 shadow-[0_12px_32px_-8px_rgba(2,6,23,0.55)] backdrop-blur-sm ring-1 ring-white/5'
+                : 'h-16 sm:h-20 max-w-[1440px] rounded-none border border-transparent bg-transparent px-4 sm:px-6 lg:px-8'
+              : 'h-16 sm:h-20 max-w-[1440px] px-4 sm:px-6 lg:px-8'
+          )}
+        >
           <div className="flex items-center gap-8">
-            <Wordmark isTransparent={isHome} />
+            <Wordmark compact={isHome && scrolled} />
             {session && (
               <nav
                 aria-label="Navigasi utama"
@@ -209,13 +296,9 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                       aria-current={active ? 'page' : undefined}
                       className={clsx(
                         'rounded-chip px-3 py-2 text-[15px] font-medium transition-colors',
-                        isHome
-                          ? active
-                            ? 'text-white bg-white/20 font-semibold'
-                            : 'text-white/80 hover:text-white hover:bg-white/10'
-                          : active
-                            ? 'text-primary-700 bg-primary-50 dark:text-primary-100 dark:bg-primary-900/50'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
+                        active
+                          ? 'text-primary-700 bg-primary-50 dark:text-primary-100 dark:bg-primary-900/50'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
                       )}
                     >
                       {label}
@@ -227,32 +310,42 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             {!session && !loading && (
               <nav
                 aria-label="Navigasi utama"
-                className="hidden md:flex items-center gap-1 absolute left-1/2 -translate-x-1/2"
+                className={clsx(
+                  'hidden md:flex items-center gap-1 absolute left-1/2 -translate-x-1/2 rounded-full p-1 transition-colors duration-300',
+                  isHome && !scrolled && 'border border-white/10 bg-black/30'
+                )}
               >
-                {[
-                  { href: '/#harga', label: 'Harga' },
-                  { href: '/#cara', label: 'Cara Kerja' },
-                  { href: '/#lokasi', label: 'Lokasi' },
-                  { href: '/#promo', label: 'Promo' }
-                ].map(({ href, label }) => (
-                  <a
-                    key={href}
-                    href={href}
-                    className={clsx(
-                      'rounded-chip px-3 py-2 text-[15px] font-medium transition-colors',
-                      isHome
-                        ? 'text-white/80 hover:text-white hover:bg-white/10'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
-                    )}
-                  >
-                    {label}
-                  </a>
-                ))}
+                {LANDING_NAV.map(({ href, id, label }) => {
+                  const active = isHome && activeSection === id;
+                  return (
+                    <a
+                      key={href}
+                      href={href}
+                      aria-current={active ? 'location' : undefined}
+                      className={clsx(
+                        'relative rounded-full px-3.5 py-1.5 text-[14px] font-medium transition-all duration-200',
+                        isHome
+                          ? active
+                            ? 'bg-white/15 text-white font-semibold shadow-sm'
+                            : 'text-white/80 hover:text-white hover:bg-white/10'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
+                      )}
+                    >
+                      {label}
+                      {active && (
+                        <span
+                          aria-hidden
+                          className="absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-accent-500"
+                        />
+                      )}
+                    </a>
+                  );
+                })}
               </nav>
             )}
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setIsSupportOpen(true)}
@@ -263,10 +356,10 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               }
               title="Tanya CS ServiceGo"
               className={clsx(
-                'relative inline-flex h-11 w-11 items-center justify-center rounded-ctl transition-colors',
+                'relative inline-flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center transition-colors',
                 isHome
-                  ? 'text-white hover:bg-white/15'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                  ? 'rounded-full text-white hover:bg-white/15'
+                  : 'rounded-ctl text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
               )}
             >
               <Headphones className="h-5 w-5" aria-hidden />
@@ -285,11 +378,9 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 title="Pengaturan"
                 className={clsx(
                   'inline-flex h-11 w-11 items-center justify-center rounded-ctl transition-colors',
-                  isHome
-                    ? 'text-white hover:bg-white/15'
-                    : isActive(pathname, '/settings')
-                      ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                  isActive(pathname, '/settings')
+                    ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
                 )}
               >
                 <Settings className="h-5 w-5" aria-hidden />
@@ -297,21 +388,90 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             )}
 
             {!session && !loading && (
-              <Link
-                href="/login"
-                className={clsx(
-                  'hidden sm:inline-flex h-11 items-center rounded-ctl px-3 text-[15px] font-semibold transition-colors',
-                  isHome
-                    ? 'text-white hover:bg-white/15'
-                    : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+              <>
+                <Link
+                  href="/login"
+                  className={clsx(
+                    'hidden sm:inline-flex h-10 items-center px-3.5 text-[14px] font-semibold transition-colors',
+                    isHome
+                      ? 'rounded-full text-white/90 hover:bg-white/15 hover:text-white'
+                      : 'rounded-ctl text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                  )}
+                >
+                  Masuk
+                </Link>
+                {isHome && (
+                  <Link
+                    href="/booking/new"
+                    className={clsx(
+                      'hidden sm:inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-[14px] font-bold transition-all duration-300',
+                      scrolled
+                        ? 'bg-accent-500 text-slate-950 shadow-sm shadow-accent-500/25 hover:bg-accent-600'
+                        : 'bg-white text-slate-950 shadow-sm hover:bg-slate-100'
+                    )}
+                  >
+                    Booking
+                  </Link>
                 )}
-              >
-                Masuk
-              </Link>
+                {isHome && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen((v) => !v)}
+                    aria-expanded={mobileMenuOpen}
+                    aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15 md:hidden"
+                  >
+                    {mobileMenuOpen ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
+                  </button>
+                )}
+              </>
             )}
-
           </div>
         </div>
+
+        {/* Dropdown menu mobile untuk landing tamu */}
+        {isHome && mobileMenuOpen && (
+          <div className="pointer-events-auto mx-auto mt-2 max-w-[1280px] md:hidden">
+            <nav
+              aria-label="Navigasi mobile"
+              className="mx-3 flex flex-col gap-1 rounded-2xl border border-white/15 bg-slate-950/90 p-3 shadow-2xl backdrop-blur-xl sm:mx-0"
+            >
+              {LANDING_NAV.map(({ href, id, label }) => {
+                const active = activeSection === id;
+                return (
+                  <a
+                    key={href}
+                    href={href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={clsx(
+                      'flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
+                      active ? 'bg-white/15 text-white font-semibold' : 'text-white/80 hover:bg-white/10 hover:text-white'
+                    )}
+                  >
+                    <span>{label}</span>
+                    {active && <span className="h-1.5 w-1.5 rounded-full bg-accent-500" aria-hidden />}
+                  </a>
+                );
+              })}
+              <div className="mt-1 grid grid-cols-2 gap-2 border-t border-white/10 pt-2.5">
+                <Link
+                  href="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 text-sm font-semibold text-white hover:bg-white/10"
+                >
+                  Masuk
+                </Link>
+                <Link
+                  href="/booking/new"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="inline-flex h-10 items-center justify-center rounded-xl bg-accent-500 text-sm font-bold text-slate-950 hover:bg-accent-600"
+                >
+                  Booking
+                </Link>
+              </div>
+            </nav>
+          </div>
+        )}
       </header>
 
       <main
@@ -324,8 +484,8 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      <footer className="bg-white dark:bg-slate-900">
-        <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
+      <footer className="mt-12 sm:mt-16 border-t border-slate-200 bg-slate-100/80 dark:border-slate-800 dark:bg-slate-950">
+        <div className="mx-auto max-w-[1440px] px-4 pt-14 pb-12 sm:px-6 lg:px-8">
           <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.9fr_1fr_1fr_1.5fr] lg:gap-12">
             <div className="space-y-4">
               <Wordmark />
@@ -378,7 +538,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div>
-              {branchesQuery.isLoading && <p className="text-sm text-slate-500">Memuat kontak bengkel...</p>}
+              {branchesQuery.isLoading && <p className="text-sm text-slate-600 dark:text-slate-400">Memuat kontak bengkel...</p>}
               {branchesQuery.isError && (
                 <p className="text-sm text-slate-600 dark:text-slate-400">Kontak bengkel belum bisa dimuat.</p>
               )}
@@ -389,7 +549,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 <div className="space-y-2.5 text-sm">
                   {branchesQuery.data[0].address && (
                     <p className="flex gap-2 text-slate-600 dark:text-slate-400">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
                       {branchesQuery.data[0].address}
                     </p>
                   )}
@@ -397,7 +557,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                     href={`tel:${branchesQuery.data[0].phone.replace(/[^0-9+]/g, '')}`}
                     className="flex items-center gap-2 text-slate-600 transition-colors hover:text-accent-600 dark:text-slate-400 dark:hover:text-accent-500"
                   >
-                    <Phone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                    <Phone className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
                     <span className="sr-only">Telepon </span>
                     <span className="font-mono text-[13px]">{branchesQuery.data[0].phone}</span>
                   </a>
@@ -419,18 +579,11 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 </ul>
               )}
               <p className="mt-2.5 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-                <Clock className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                <Clock className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
                 Buka setiap hari {FOOTER_JAM}
               </p>
             </div>
           </div>
-
-          {/* Hanya dirender saat ada isinya, supaya tidak menyisakan garis kosong. */}
-          {session && user?.email && (
-            <p className="mt-10 truncate border-t border-slate-200 pt-6 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
-              Masuk sebagai {user.email}
-            </p>
-          )}
         </div>
 
         <GiantWordmark />

@@ -8,6 +8,7 @@ import { clsx } from 'clsx';
 import { promoSummary, type PromoDTO } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
 import { useAuth } from '@/lib/auth-context';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { toWIBParts } from '@/lib/wib';
 import { bookingCode, formatDate, formatDuration, formatRp } from '@/lib/format';
 import { Plate } from '@/components/customer/plate';
@@ -119,6 +120,14 @@ function MemberHome() {
   const bookingsQuery = useQuery<Booking[]>({
     queryKey: ['bookings'],
     queryFn: () => fetcher('/bookings'),
+    enabled: !!user,
+    refetchInterval: 10_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'customer-home',
+    tables: ['bookings', 'payments', 'vehicles'],
+    queryKeys: [['bookings'], ['vehicles']],
     enabled: !!user
   });
 
@@ -332,7 +341,8 @@ function VehiclesSection({ bookings }: { bookings?: Booking[] }) {
   const vehiclesQuery = useQuery<Vehicle[]>({
     queryKey: ['vehicles'],
     queryFn: () => fetcher('/vehicles'),
-    enabled: !!user
+    enabled: !!user,
+    refetchInterval: 10_000
   });
   const vehicles = vehiclesQuery.data ?? [];
 
@@ -352,16 +362,9 @@ function VehiclesSection({ bookings }: { bookings?: Booking[] }) {
   return (
     <section aria-labelledby="kendaraan-title" className="space-y-6">
       <div className="space-y-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 id="kendaraan-title" className={h2}>
-            Kendaraan kamu
-          </h2>
-          {vehicles.length > 0 && (
-            <Link href="/booking/new" className="text-[15px] font-semibold text-slate-900 underline-offset-4 hover:underline dark:text-white">
-              Tambah / ubah saat booking
-            </Link>
-          )}
-        </div>
+        <h2 id="kendaraan-title" className={h2}>
+          Kendaraan kamu
+        </h2>
         <p className={lead}>Booking ulang servis terakhir, atau mulai booking baru untuk kendaraan tertentu.</p>
       </div>
 
@@ -384,95 +387,119 @@ function VehiclesSection({ bookings }: { bookings?: Booking[] }) {
         <EmptyState
           icon={Car}
           title="Belum ada kendaraan terdaftar"
-          description="Tambahkan mobil atau motor kamu di Profil supaya bisa dipilih saat booking."
-          action={{ label: 'Tambah kendaraan saat booking', href: '/booking/new' }}
+          description="Tambahkan mobil atau motor kamu di Pengaturan atau langsung saat membuat booking."
+          action={{ label: 'Kelola di Pengaturan', href: '/settings?tab=kendaraan' }}
         />
       )}
 
       {vehicles.length > 0 && (
-        <ul className="grid gap-4 md:grid-cols-2">
-          {vehicles.map((v) => {
-            const last = lastDone.get(v.id);
-            const firstService = last?.booking_services[0]?.service.name;
-            return (
-              // min-w-0: tanpa ini sel grid tidak boleh menyusut di bawah lebar isinya,
-              // dan nama layanan yang panjang melebarkan kartu melewati layar.
-              <li key={v.id} className={clsx(card, 'flex min-w-0 flex-col p-5 sm:p-6')}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-2.5">
-                    <Plate number={v.plate_number} size="lg" />
-                    {/* capitalize: merek & model datang apa adanya dari input pengguna ("toyota Xenia"). */}
-                    <p className="text-[17px] font-semibold capitalize text-slate-900 dark:text-white">
-                      {v.brand} {v.model}
-                    </p>
-                  </div>
-                  <span className="shrink-0 rounded-chip bg-slate-100 px-2.5 py-1 text-[13px] font-semibold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    {v.vehicle_type}
-                  </span>
-                </div>
-
-                <dl className="mt-5 divide-y divide-slate-200 border-y border-slate-200 text-[14px] dark:divide-slate-800 dark:border-slate-800">
-                  {v.year != null && (
-                    <div className="flex items-baseline justify-between gap-4 py-2.5">
-                      <dt className="text-slate-500 dark:text-slate-400">Tahun</dt>
-                      <dd className="text-slate-900 dark:text-white">{v.year}</dd>
+        <>
+          <ul className="grid gap-4 md:grid-cols-2">
+            {vehicles.map((v) => {
+              const last = lastDone.get(v.id);
+              const firstService = last?.booking_services[0]?.service.name;
+              return (
+                // min-w-0: tanpa ini sel grid tidak boleh menyusut di bawah lebar isinya,
+                // dan nama layanan yang panjang melebarkan kartu melewati layar.
+                <li key={v.id} className={clsx(card, 'flex min-w-0 flex-col p-5 sm:p-6')}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-2.5">
+                      <Plate number={v.plate_number} size="lg" />
+                      {/* capitalize: merek & model datang apa adanya dari input pengguna ("toyota Xenia"). */}
+                      <p className="text-[17px] font-semibold capitalize text-slate-900 dark:text-white">
+                        {v.brand} {v.model}
+                      </p>
                     </div>
-                  )}
-                  {v.last_odometer_km != null && (
+                    <span className="shrink-0 rounded-chip bg-slate-100 px-2.5 py-1 text-[13px] font-semibold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      {v.vehicle_type}
+                    </span>
+                  </div>
+
+                  <dl className="mt-5 divide-y divide-slate-200 border-y border-slate-200 text-[14px] dark:divide-slate-800 dark:border-slate-800">
+                    {v.year != null && (
+                      <div className="flex items-baseline justify-between gap-4 py-2.5">
+                        <dt className="text-slate-500 dark:text-slate-400">Tahun</dt>
+                        <dd className="text-slate-900 dark:text-white">{v.year}</dd>
+                      </div>
+                    )}
+                    {v.last_odometer_km != null && (
+                      <div className="flex items-baseline justify-between gap-4 py-2.5">
+                        <dt className="text-slate-500 dark:text-slate-400">Odometer</dt>
+                        <dd className="text-slate-900 dark:text-white">
+                          {v.last_odometer_km.toLocaleString('id-ID')} km
+                        </dd>
+                      </div>
+                    )}
                     <div className="flex items-baseline justify-between gap-4 py-2.5">
-                      <dt className="text-slate-500 dark:text-slate-400">Odometer</dt>
-                      <dd className="text-slate-900 dark:text-white">
-                        {v.last_odometer_km.toLocaleString('id-ID')} km
+                      <dt className="shrink-0 text-slate-500 dark:text-slate-400">Servis terakhir</dt>
+                      <dd className="min-w-0 text-right text-slate-900 dark:text-white">
+                        {last ? (
+                          <>
+                            <span className="block">{fullDate(last.scheduled_at)}</span>
+                            <span className="block truncate text-[13px] text-slate-500 dark:text-slate-400">
+                              {last.booking_services.map((bs) => bs.service.name).join(', ') || 'Layanan belum tercatat'}
+                            </span>
+                          </>
+                        ) : v.last_service_date ? (
+                          fullDate(v.last_service_date)
+                        ) : (
+                          <span className="text-slate-500 dark:text-slate-400">Belum ada</span>
+                        )}
                       </dd>
                     </div>
-                  )}
-                  <div className="flex items-baseline justify-between gap-4 py-2.5">
-                    <dt className="shrink-0 text-slate-500 dark:text-slate-400">Servis terakhir</dt>
-                    <dd className="min-w-0 text-right text-slate-900 dark:text-white">
-                      {last ? (
-                        <>
-                          <span className="block">{fullDate(last.scheduled_at)}</span>
-                          <span className="block truncate text-[13px] text-slate-500 dark:text-slate-400">
-                            {last.booking_services.map((bs) => bs.service.name).join(', ') || 'Layanan belum tercatat'}
-                          </span>
-                        </>
-                      ) : v.last_service_date ? (
-                        fullDate(v.last_service_date)
-                      ) : (
-                        <span className="text-slate-500 dark:text-slate-400">Belum ada</span>
-                      )}
-                    </dd>
-                  </div>
-                </dl>
+                  </dl>
 
-                <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                  {last ? (
-                    // Sudah pernah servis: yang utama melihat bukti servis terakhir, bukan booking lagi.
-                    <>
-                      <Link href={`/bookings/${last.id}/struk`} className={btnSecondary}>
-                        <Receipt className="h-4 w-4" aria-hidden />
-                        Lihat struk servis
+                  <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                    {last ? (
+                      // Sudah pernah servis: yang utama melihat bukti servis terakhir, bukan booking lagi.
+                      <>
+                        <Link href={`/bookings/${last.id}/struk`} className={btnSecondary}>
+                          <Receipt className="h-4 w-4" aria-hidden />
+                          Lihat struk servis
+                        </Link>
+                        <Link
+                          href={rebookHref(last)}
+                          className={clsx(linkText, 'justify-center sm:px-2')}
+                          title={`Ulangi servis ${firstService ?? ''}`.trim()}
+                        >
+                          <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden />
+                          Booking ulang
+                        </Link>
+                      </>
+                    ) : (
+                      <Link href={`/booking/new?vehicle_id=${v.id}`} className={btnSecondary}>
+                        <CalendarPlus className="h-4 w-4" aria-hidden />
+                        Booking servis
                       </Link>
-                      <Link
-                        href={rebookHref(last)}
-                        className={clsx(linkText, 'justify-center sm:px-2')}
-                        title={`Ulangi servis ${firstService ?? ''}`.trim()}
-                      >
-                        <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden />
-                        Booking ulang
-                      </Link>
-                    </>
-                  ) : (
-                    <Link href={`/booking/new?vehicle_id=${v.id}`} className={btnSecondary}>
-                      <CalendarPlus className="h-4 w-4" aria-hidden />
-                      Booking servis
-                    </Link>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="flex flex-col gap-4 rounded-[20px] border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-start gap-3.5">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-ctl bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-200">
+                <Car className="h-5 w-5" aria-hidden />
+              </span>
+              <div className="space-y-1">
+                <p className="text-[15px] font-bold text-slate-900 dark:text-white">Tambah atau perbarui kendaraan</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Kelola daftar kendaraanmu di Pengaturan kapan saja, atau tambahkan langsung saat booking servis.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2.5 shrink-0">
+              <Link href="/settings?tab=kendaraan" className={btnSecondary}>
+                Kelola di Pengaturan
+              </Link>
+              <Link href="/booking/new" className={btnPrimary}>
+                Tambah / ubah saat booking
+              </Link>
+            </div>
+          </div>
+        </>
       )}
     </section>
   );

@@ -7,6 +7,7 @@ import { Bell, CheckCheck, Loader2, Mail, MessageCircle, Smartphone } from 'luci
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { formatNotificationTime, isTodayWIB } from '@/lib/format';
 import { EmptyState, ErrorState, SkeletonBlock } from '@/components/customer/states';
 
@@ -71,7 +72,14 @@ export default function NotificationsPage() {
 
   const { data, isLoading, isError, error, refetch } = useQuery<NotificationsResponse>({
     queryKey: ['notifications'],
-    queryFn: () => fetcher('/notifications')
+    queryFn: () => fetcher('/notifications'),
+    refetchInterval: 15_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'customer-notifications-page',
+    tables: ['notifications'],
+    queryKeys: [['notifications']]
   });
 
   const markAll = useMutation({
@@ -94,7 +102,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="space-y-8 sm:space-y-10">
-      <div className="flex flex-col gap-5 pt-2 sm:flex-row sm:items-end sm:justify-between sm:pt-4">
+      <div className="pt-2 sm:pt-4">
         <div className="max-w-2xl space-y-2">
           <h1 className="text-[30px] sm:text-[38px] font-bold leading-[1.1] tracking-[-0.015em] text-slate-900 dark:text-white">
             Notifikasi
@@ -105,21 +113,6 @@ export default function NotificationsPage() {
               : 'Kabar soal booking dan servis kendaraan kamu, plus tips perawatan singkat.'}
           </p>
         </div>
-        {unread > 0 && (
-          <button
-            type="button"
-            onClick={() => markAll.mutate()}
-            disabled={markAll.isPending}
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-ctl border border-slate-300 bg-white px-4 text-[15px] font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-70 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800 transition-colors"
-          >
-            {markAll.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
-              <CheckCheck className="h-4 w-4" aria-hidden />
-            )}
-            Tandai semua dibaca
-          </button>
-        )}
       </div>
 
       <div className="grid gap-10 lg:grid-cols-[1.6fr_1fr] lg:items-start lg:gap-8">
@@ -129,28 +122,46 @@ export default function NotificationsPage() {
             Notifikasi kamu
           </h2>
 
-          <div role="group" aria-label="Saring notifikasi" className="flex flex-wrap gap-2">
-            {(
-              [
-                { key: 'semua', label: 'Semua' },
-                { key: 'belum', label: unread > 0 ? `Belum dibaca (${unread})` : 'Belum dibaca' }
-              ] as const
-            ).map((f) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div role="group" aria-label="Saring notifikasi" className="flex flex-wrap gap-2">
+              {(
+                [
+                  { key: 'semua', label: 'Semua' },
+                  { key: 'belum', label: unread > 0 ? `Belum dibaca (${unread})` : 'Belum dibaca' }
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setFilter(f.key)}
+                  aria-pressed={filter === f.key}
+                  className={clsx(
+                    'min-h-[44px] rounded-chip border px-4 text-[15px] font-semibold transition-colors',
+                    filter === f.key
+                      ? 'border-primary-600 bg-primary-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800'
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {unread > 0 && (
               <button
-                key={f.key}
                 type="button"
-                onClick={() => setFilter(f.key)}
-                aria-pressed={filter === f.key}
-                className={clsx(
-                  'min-h-[44px] rounded-chip border px-4 text-[15px] font-semibold transition-colors',
-                  filter === f.key
-                    ? 'border-primary-600 bg-primary-600 text-white'
-                    : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800'
-                )}
+                onClick={() => markAll.mutate()}
+                disabled={markAll.isPending}
+                className="ml-auto inline-flex h-9 w-fit shrink-0 items-center justify-center gap-1.5 rounded-chip border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-70 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                {f.label}
+                {markAll.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <CheckCheck className="h-3.5 w-3.5" aria-hidden />
+                )}
+                Tandai semua dibaca
               </button>
-            ))}
+            )}
           </div>
 
           {isLoading && (
@@ -253,35 +264,35 @@ export default function NotificationsPage() {
             ))}
         </section>
 
-        {/* Tips perawatan: konten edukasi statis, panel gelap sebagai jeda ritme halaman */}
+        {/* Tips perawatan: konten edukasi statis mengikuti tema terang & gelap */}
         <aside
           aria-labelledby="tips-heading"
-          className="rounded-[20px] bg-slate-900 p-6 text-white sm:p-8 lg:sticky lg:top-24 dark:bg-slate-950 dark:ring-1 dark:ring-slate-800"
+          className="rounded-[20px] border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 lg:sticky lg:top-24 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
         >
           <div className="space-y-1.5">
-            <h2 id="tips-heading" className="text-[24px] font-bold leading-[1.15] tracking-[-0.015em]">
+            <h2 id="tips-heading" className="text-[24px] font-bold leading-[1.15] tracking-[-0.015em] text-slate-900 dark:text-white">
               Tips perawatan
             </h2>
-            <p className="text-[15px] text-slate-300">Hal kecil yang bisa kamu cek sendiri di rumah.</p>
+            <p className="text-[15px] text-slate-600 dark:text-slate-300">Hal kecil yang bisa kamu cek sendiri di rumah.</p>
           </div>
           <ol className="mt-6 space-y-5">
             {CARE_TIPS.map((tip, i) => (
-              <li key={tip.title} className="space-y-1 border-t-2 border-primary-500 pt-3">
-                <h3 className="flex items-baseline gap-2.5 text-[16px] font-bold">
-                  <span aria-hidden className="font-mono text-sm font-semibold text-blue-300">
+              <li key={tip.title} className="space-y-1 border-t-2 border-primary-600/20 pt-3 dark:border-primary-500">
+                <h3 className="flex items-baseline gap-2.5 text-[16px] font-bold text-slate-900 dark:text-white">
+                  <span aria-hidden className="font-mono text-sm font-semibold text-primary-700 dark:text-blue-300">
                     {String(i + 1).padStart(2, '0')}
                   </span>
                   {tip.title}
                 </h3>
-                <p className="text-sm leading-relaxed text-slate-300">{tip.body}</p>
+                <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{tip.body}</p>
               </li>
             ))}
           </ol>
-          <div className="mt-7 space-y-3 border-t border-slate-700 pt-6">
-            <p className="text-[15px] text-slate-300">Ada yang terasa janggal di kendaraan kamu?</p>
+          <div className="mt-7 space-y-3 border-t border-slate-200 pt-6 dark:border-slate-800">
+            <p className="text-[15px] text-slate-600 dark:text-slate-300">Ada yang terasa janggal di kendaraan kamu?</p>
             <Link
               href="/booking/new"
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-ctl border border-slate-600 px-4 text-[15px] font-semibold text-white hover:bg-slate-800 transition-colors"
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-ctl border border-slate-300 bg-slate-50 px-4 text-[15px] font-semibold text-slate-900 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700"
             >
               Booking pemeriksaan
             </Link>

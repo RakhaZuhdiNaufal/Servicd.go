@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { bookingCode, formatRp } from '@/lib/format';
 import { Plate } from '@/components/customer/plate';
 import { StatusBadge } from '@/components/status-badge';
@@ -127,7 +128,8 @@ function ServisSelesaiContent() {
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
-  const [detailBooking, setDetailBooking] = useState<CompletedBooking | null>(null);
+  const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
+  const [expandedReviews, setExpandedReviews] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -148,11 +150,27 @@ function ServisSelesaiContent() {
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<CompletedListResponse>({
     queryKey: ['admin-completed-services', page, search, startDate, endDate],
-    queryFn: () => fetcher(`/admin/bookings?${queryParams.toString()}`)
+    queryFn: () => fetcher(`/admin/bookings?${queryParams.toString()}`),
+    refetchInterval: 10_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'admin-completed-services-realtime',
+    tables: ['bookings', 'reviews', 'payments'],
+    queryKeys: [['admin-completed-services'], ['admin-bookings']]
   });
 
   const bookings = data?.bookings ?? [];
   const totalCompleted = data?.meta.total ?? 0;
+
+  const detailBooking = useMemo(
+    () => (detailBookingId ? bookings.find((b) => b.id === detailBookingId) ?? null : null),
+    [detailBookingId, bookings]
+  );
+
+  function toggleReview(id: string) {
+    setExpandedReviews((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
 
   // Telemetry Aggregates
   const totalRevenue = useMemo(() => {
@@ -489,13 +507,67 @@ function ServisSelesaiContent() {
                       </span>
                     </div>
                   </div>
+
+                  {/* Customer Review Block */}
+                  <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">Ulasan Pelanggan</span>
+                      {b.review ? (
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-0.5" aria-label={`Rating ${b.review.rating} dari 5`}>
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <Star
+                                key={star}
+                                className={clsx(
+                                  'h-3.5 w-3.5',
+                                  star <= b.review!.rating
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-slate-300 dark:text-slate-600'
+                                )}
+                              />
+                            ))}
+                          </div>
+                          <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                            ({b.review.rating}/5)
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500">-</span>
+                      )}
+                    </div>
+
+                    {b.review ? (
+                      b.review.comment?.trim() ? (
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleReview(b.id)}
+                            aria-expanded={!!expandedReviews[b.id]}
+                            className="inline-flex items-center gap-1 font-semibold text-primary-600 hover:underline dark:text-primary-400"
+                          >
+                            <MessageSquare className="h-3 w-3" />
+                            {expandedReviews[b.id] ? 'Tutup ulasan' : 'Lihat ulasan'}
+                          </button>
+                          {expandedReviews[b.id] && (
+                            <p className="mt-1.5 rounded-lg border border-slate-200/80 bg-white p-2.5 text-xs italic leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                              &ldquo;{b.review.comment.trim()}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                      ) : null
+                    ) : (
+                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        Belum ada ulasan dari pelanggan
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 {/* Footer Action */}
                 <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
                   <button
                     type="button"
-                    onClick={() => setDetailBooking(b)}
+                    onClick={() => setDetailBookingId(b.id)}
                     className={clsx(btnSecondary, 'w-full h-9 text-xs font-semibold')}
                   >
                     <Eye className="h-3.5 w-3.5" />
@@ -519,6 +591,7 @@ function ServisSelesaiContent() {
                 <Th align="right">Biaya Akhir</Th>
                 <Th align="right">Total Dibayar</Th>
                 <Th align="right">Kembalian</Th>
+                <Th>Ulasan</Th>
                 <Th align="right">Aksi</Th>
               </tr>
             </thead>
@@ -578,10 +651,24 @@ function ServisSelesaiContent() {
                       </span>
                     </Td>
 
+                    <Td>
+                      {b.review ? (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                          title={b.review.comment?.trim() || undefined}
+                        >
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                          <span className="tabular-nums">{b.review.rating}/5</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </Td>
+
                     <Td align="right">
                       <button
                         type="button"
-                        onClick={() => setDetailBooking(b)}
+                        onClick={() => setDetailBookingId(b.id)}
                         className={clsx(btnRow, 'h-8 px-2 text-xs')}
                       >
                         Detail Servis
@@ -596,7 +683,7 @@ function ServisSelesaiContent() {
       )}
 
       {/* DETAIL SERVIS SHEET (TANPA TOMBOL CATAT PEMBAYARAN) */}
-      <Sheet open={!!detailBooking} onOpenChange={(open) => !open && setDetailBooking(null)}>
+      <Sheet open={!!detailBooking} onOpenChange={(open) => !open && setDetailBookingId(null)}>
         <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto p-6">
           {detailBooking && (
             <div className="space-y-6">
@@ -752,22 +839,39 @@ function ServisSelesaiContent() {
               )}
 
               {/* Customer Review if any */}
-              {detailBooking.review && (
+              {detailBooking.review ? (
                 <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Ulasan Pelanggan</p>
-                    <div className="flex items-center gap-1 text-amber-500">
-                      <Star className="h-4 w-4 fill-amber-500" />
-                      <span className="font-bold text-sm text-slate-900 dark:text-white">
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <Star
+                            key={star}
+                            className={clsx(
+                              'h-4 w-4',
+                              star <= detailBooking.review!.rating
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-slate-300 dark:text-slate-600'
+                            )}
+                          />
+                        ))}
+                      </div>
+                      <span className="font-bold text-sm text-slate-900 dark:text-white tabular-nums">
                         {detailBooking.review.rating}/5
                       </span>
                     </div>
                   </div>
-                  {detailBooking.review.comment && (
+                  {detailBooking.review.comment?.trim() && (
                     <p className="mt-2 text-xs italic text-slate-700 dark:text-slate-300">
-                      &ldquo;{detailBooking.review.comment}&rdquo;
+                      &ldquo;{detailBooking.review.comment.trim()}&rdquo;
                     </p>
                   )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Ulasan Pelanggan</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Belum ada ulasan dari pelanggan</p>
                 </div>
               )}
             </div>

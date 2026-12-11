@@ -10,7 +10,7 @@ import { getAuthenticatedUser } from '@/lib/auth';
  * - 6281234567890 -> 6281234567890
  * - 81234567890 -> 6281234567890
  */
-export function normalizeWaReceiver(phone: string): string {
+function normalizeWaReceiver(phone: string): string {
   let cleaned = phone.replace(/\D/g, ''); // Hapus semua karakter non-angka
 
   if (cleaned.startsWith('0')) {

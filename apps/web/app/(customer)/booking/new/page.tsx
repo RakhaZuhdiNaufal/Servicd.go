@@ -1,14 +1,13 @@
 'use client';
 
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
-import { useSearchParams, useRouter } from 'next/navigation';
-import { CalendarPlus } from 'lucide-react';
-import { clsx } from 'clsx';
+import { useRouter } from 'next/navigation';
 import {
   useBookingForm,
   BookingStepper,
   VehicleSelector,
+  DiagnosticQuiz,
   ServiceSelector,
   BranchSelector,
   SchedulePicker,
@@ -29,11 +28,6 @@ function BookingNewPageContent() {
   useEffect(() => {
     if (isGuest) router.replace(f.loginHref);
   }, [isGuest, f.loginHref, router]);
-
-  // Kalau datang dari tombol "Booking" sebuah layanan/kendaraan, pilihannya sudah terisi
-  // dari query — langsung ke formulir, jangan paksa klik "Mulai booking" lagi.
-  const sudahTerisi = useSearchParams().toString().length > 0;
-  const [mulai, setMulai] = useState(sudahTerisi);
 
   // Booking wajib login: selama status auth belum pasti atau tamu sedang dialihkan ke login,
   // tampilkan skeleton — jangan kedip-kan formulirnya.
@@ -77,9 +71,7 @@ function BookingNewPageContent() {
               Booking servis
             </h1>
             <p className="text-[17px] leading-relaxed text-slate-600 dark:text-slate-400">
-              {mulai
-                ? `${f.steps.length === 3 ? 'Tiga' : 'Empat'} langkah singkat. Estimasi biaya terhitung langsung, dan pilihan bisa diubah kapan saja sebelum konfirmasi.`
-                : 'Ini yang akan kamu isi. Mulai kapan saja, pilihanmu bisa diubah sebelum konfirmasi.'}
+              Cek kondisi kendaraan lewat 5 pertanyaan singkat supaya layanan yang tampil pas kebutuhanmu, pilih jadwal, lalu kirim untuk dikonfirmasi admin bengkel.
             </p>
           </div>
           <Link
@@ -89,35 +81,10 @@ function BookingNewPageContent() {
             Batal, ke Beranda
           </Link>
         </div>
-        {mulai && <BookingStepper steps={f.steps} activeStep={f.activeStep} />}
+        <BookingStepper steps={f.steps} activeStep={f.activeStep} />
       </div>
 
-      {!mulai && (
-        <section
-          aria-labelledby="mulai-title"
-          className="max-w-2xl overflow-hidden rounded-[20px] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="space-y-5 p-6 sm:p-7">
-            <h2 id="mulai-title" className="text-[20px] font-bold tracking-[-0.01em] text-slate-900 dark:text-white">
-              Ringkasan booking
-            </h2>
-            {/* Kartu kosong: isinya sama dengan ringkasan di formulir, tinggal menunggu diisi. */}
-            <SummaryDetails {...summaryProps} />
-          </div>
-          <div className="border-t border-slate-200 p-6 dark:border-slate-800 sm:p-7">
-            <button
-              type="button"
-              onClick={() => setMulai(true)}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-ctl bg-accent-500 px-5 text-[15px] font-semibold text-slate-950 transition-colors hover:bg-accent-600 sm:w-auto"
-            >
-              <CalendarPlus className="h-5 w-5" aria-hidden />
-              Mulai booking
-            </button>
-          </div>
-        </section>
-      )}
-
-      <div className={clsx('grid items-start gap-6 lg:grid-cols-12 lg:gap-8', !mulai && 'hidden')}>
+      <div className="grid items-start gap-6 lg:grid-cols-12 lg:gap-8">
         <div className="min-w-0 space-y-6 lg:col-span-8">
           <VehicleSelector
             isGuest={isGuest}
@@ -133,7 +100,24 @@ function BookingNewPageContent() {
             done={f.hasVehicle}
           />
 
+          <DiagnosticQuiz
+            number={f.diagnosaStepNumber}
+            path={f.diagnosticPath}
+            completed={f.diagnosticCompleted}
+            skipped={f.diagnosticSkipped}
+            isAnalyzing={f.isAnalyzing}
+            active={f.activeStep === 'diagnosa'}
+            onSelectOption={f.selectDiagnosticOption}
+            onStepBack={f.stepBackDiagnostic}
+            onFinishTree={f.finishDiagnosticTree}
+            onReset={f.resetDiagnostic}
+            onSkip={f.skipDiagnostic}
+            summaryText={f.diagnosticRec.summaryText}
+            matchedCount={f.diagnosticRec.matchedServiceReasons.size}
+          />
+
           <ServiceSelector
+            number={f.serviceStepNumber}
             services={f.services}
             isLoading={f.sLoading}
             isError={f.sError}
@@ -142,9 +126,15 @@ function BookingNewPageContent() {
             onToggleService={f.toggleService}
             active={f.activeStep === 'layanan'}
             done={f.hasServices}
+            recommendedReasons={f.diagnosticCompleted && !f.diagnosticSkipped ? f.diagnosticRec.matchedServiceReasons : undefined}
+            filterByRecommendation={f.filterByRecommendation}
+            onToggleShowAll={() => f.setShowAllServices((v) => !v)}
+            diagnosticPending={!f.diagnosticDone}
+            isAnalyzing={f.isAnalyzing}
           />
 
           <BranchSelector
+            number={f.branchStepNumber}
             branches={f.branches}
             isLoading={f.bLoading}
             isError={f.bError}
@@ -195,7 +185,7 @@ function BookingNewPageContent() {
         </div>
       </div>
 
-      {mulai && <MobileBookingBar {...summaryProps} />}
+      <MobileBookingBar {...summaryProps} />
     </div>
   );
 }

@@ -52,7 +52,7 @@ export function SchedulePicker({
       stepKey="jadwal"
       number={number}
       title="Kapan kamu datang?"
-      description="Servis bisa dijadwalkan mulai besok. Jam dalam WIB."
+      description="Servis bisa dijadwalkan mulai besok di cabang Depok (maksimal 3 mobil per jam). Jam dalam WIB."
       active={active}
       done={done}
     >
@@ -107,8 +107,19 @@ export function SchedulePicker({
                           : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-500'
                       )}
                     >
-                      {slot.time}
-                      {!slot.is_available && <span className="text-[11px] font-medium">Penuh</span>}
+                      <span>{slot.time}</span>
+                      <span
+                        className={clsx(
+                          'text-[11px] font-medium',
+                          selected
+                            ? 'text-primary-100'
+                            : slot.is_available
+                              ? 'text-slate-600 dark:text-slate-400'
+                              : 'text-slate-500 dark:text-slate-500'
+                        )}
+                      >
+                        {slot.is_available ? `Sisa ${slot.available ?? 3}` : 'Penuh'}
+                      </span>
                     </button>
                   );
                 })}

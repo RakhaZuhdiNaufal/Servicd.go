@@ -2,6 +2,7 @@ export * from './types';
 export * from './use-booking-form';
 export * from './booking-stepper';
 export * from './vehicle-selector';
+export * from './diagnostic-quiz';
 export * from './service-selector';
 export * from './branch-selector';
 export * from './schedule-picker';

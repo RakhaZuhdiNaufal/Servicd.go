@@ -47,6 +47,7 @@ export function getServiceCategory(name: string, description?: string | null): S
 }
 
 interface ServiceSelectorProps {
+  number?: number;
   services: Service[];
   isLoading: boolean;
   isError: boolean;
@@ -55,11 +56,17 @@ interface ServiceSelectorProps {
   onToggleService: (id: string) => void;
   active: boolean;
   done: boolean;
+  recommendedReasons?: Map<string, string>;
+  filterByRecommendation?: boolean;
+  onToggleShowAll?: () => void;
+  diagnosticPending?: boolean;
+  isAnalyzing?: boolean;
 }
 
 type Filter = 'all' | ServiceCategoryId;
 
 export function ServiceSelector({
+  number = 2,
   services,
   isLoading,
   isError,
@@ -67,11 +74,23 @@ export function ServiceSelector({
   selectedServices,
   onToggleService,
   active,
-  done
+  done,
+  recommendedReasons,
+  filterByRecommendation = false,
+  onToggleShowAll,
+  diagnosticPending = false,
+  isAnalyzing = false
 }: ServiceSelectorProps) {
   const [filter, setFilter] = useState<Filter>('all');
 
-  const activeServices = useMemo(() => services.filter((s) => s.is_active), [services]);
+  const allActiveServices = useMemo(() => services.filter((s) => s.is_active), [services]);
+
+  const activeServices = useMemo(() => {
+    if (!filterByRecommendation || !recommendedReasons || recommendedReasons.size === 0) {
+      return allActiveServices;
+    }
+    return allActiveServices.filter((s) => recommendedReasons.has(s.id) || selectedServices.includes(s.id));
+  }, [allActiveServices, filterByRecommendation, recommendedReasons, selectedServices]);
 
   // Hanya kategori yang benar-benar punya layanan yang ditampilkan sebagai chip.
   const { categories, counts } = useMemo(() => {
@@ -83,19 +102,25 @@ export function ServiceSelector({
     return { categories: SERVICE_CATEGORIES.filter((c) => counts.has(c.id)), counts };
   }, [activeServices]);
 
+  const effectiveFilter = filter !== 'all' && !counts.has(filter) ? 'all' : filter;
+
   const displayed =
-    filter === 'all'
+    effectiveFilter === 'all'
       ? activeServices
-      : activeServices.filter((s) => getServiceCategory(s.name, s.description) === filter);
+      : activeServices.filter((s) => getServiceCategory(s.name, s.description) === effectiveFilter);
 
   const chips: Array<{ id: Filter; label: string }> = [{ id: 'all', label: 'Semua' }, ...categories];
 
   return (
     <StepSection
       stepKey="layanan"
-      number={2}
-      title="Mau servis apa?"
-      description="Boleh pilih lebih dari satu. Harga di sini estimasi awal."
+      number={number}
+      title={filterByRecommendation ? 'Layanan yang sesuai kondisimu' : 'Mau servis apa?'}
+      description={
+        filterByRecommendation
+          ? 'Disaring dari jawaban diagnosa kendaraanmu. Pilih satu atau lebih layanan.'
+          : 'Boleh pilih lebih dari satu layanan sesuai kebutuhan kendaraanmu.'
+      }
       active={active}
       done={done}
       aside={
@@ -106,7 +131,18 @@ export function ServiceSelector({
         ) : undefined
       }
     >
-      {isLoading ? (
+      {isAnalyzing ? (
+        <ServiceSkeleton count={4} />
+      ) : diagnosticPending ? (
+        <div className="rounded-ctl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center dark:border-slate-700 dark:bg-slate-800/40">
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            Selesaikan 5 pertanyaan kondisi kendaraan di atas terlebih dahulu
+          </p>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            Setelah dijawab, layanan bengkel yang paling relevan dengan kondisi kendaraanmu otomatis muncul di sini.
+          </p>
+        </div>
+      ) : isLoading ? (
         <ServiceSkeleton count={4} />
       ) : isError ? (
         <ErrorState title="Daftar layanan belum bisa dimuat" onRetry={onRetry} />
@@ -114,10 +150,30 @@ export function ServiceSelector({
         <EmptyState icon={Wrench} title="Belum ada layanan yang dibuka" description="Coba cek lagi nanti." />
       ) : (
         <div className="space-y-4">
+          {recommendedReasons && recommendedReasons.size > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-ctl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/50">
+              <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
+                <Sparkles className="h-3.5 w-3.5 text-accent-600 dark:text-accent-500" aria-hidden />
+                {filterByRecommendation
+                  ? `Menampilkan ${activeServices.length} layanan yang cocok dengan kondisi kendaraanmu.`
+                  : 'Menampilkan seluruh layanan bengkel.'}
+              </span>
+              {onToggleShowAll && (
+                <button
+                  type="button"
+                  onClick={onToggleShowAll}
+                  className="font-semibold text-primary-700 hover:underline dark:text-primary-300"
+                >
+                  {filterByRecommendation ? 'Lihat semua layanan' : 'Tampilkan yang sesuai saja'}
+                </button>
+              )}
+            </div>
+          )}
+
           {categories.length > 1 && (
             <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Saring kategori layanan">
               {chips.map((c) => {
-                const on = filter === c.id;
+                const on = effectiveFilter === c.id;
                 return (
                   <button
                     key={c.id}
@@ -144,6 +200,7 @@ export function ServiceSelector({
           <div className="grid gap-3 sm:grid-cols-2">
             {displayed.map((s) => {
               const checked = selectedServices.includes(s.id);
+              const reason = recommendedReasons?.get(s.id);
               return (
                 <button
                   key={s.id}
@@ -155,6 +212,12 @@ export function ServiceSelector({
                 >
                   <SelectIndicator selected={checked} shape="square" />
                   <span className="flex min-w-0 flex-1 flex-col gap-2">
+                    {reason && (
+                      <span className="inline-flex w-fit items-center gap-1 rounded-full bg-accent-500/15 px-2 py-0.5 text-[11px] font-semibold text-accent-600 dark:text-accent-500">
+                        <Sparkles className="h-3 w-3" aria-hidden />
+                        {reason}
+                      </span>
+                    )}
                     <span className="text-[15px] font-semibold leading-snug text-slate-900 dark:text-white">{s.name}</span>
                     {s.description && (
                       <span className="line-clamp-2 text-sm text-slate-600 dark:text-slate-400">

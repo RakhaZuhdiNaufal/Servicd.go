@@ -14,6 +14,7 @@ import {
   type PaymentMethodValue
 } from '@servicego/shared';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { bookingCode, formatRp } from '@/lib/format';
 import { todayWIB } from '@/lib/wib';
 import { EmptyState, ErrorState } from '@/components/customer/states';
@@ -182,7 +183,14 @@ function PembayaranContent() {
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<ListResponse>({
     queryKey: ['admin-payments', page, status, paymentType, search, startDate, endDate],
-    queryFn: () => fetcher(`/admin/payments?${params}`)
+    queryFn: () => fetcher(`/admin/payments?${params}`),
+    refetchInterval: 10_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'admin-payments-realtime',
+    tables: ['payments', 'bookings'],
+    queryKeys: [['admin-payments'], ['admin-dashboard']]
   });
 
   function invalidate() {

@@ -7,6 +7,7 @@ import { Bell } from 'lucide-react';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
 import { fetcher } from '@/lib/fetcher';
+import { useRealtimeRefresh } from '@/lib/use-auto-refresh';
 import { formatNotificationTime } from '@/lib/format';
 
 export interface AppNotification {
@@ -31,7 +32,14 @@ export function NotificationPopover() {
 
   const { data, isLoading, isError, refetch } = useQuery<NotificationsResponse>({
     queryKey: ['notifications'],
-    queryFn: () => fetcher('/notifications')
+    queryFn: () => fetcher('/notifications'),
+    refetchInterval: 15_000
+  });
+
+  useRealtimeRefresh({
+    channelName: 'customer-notifications-popover',
+    tables: ['notifications'],
+    queryKeys: [['notifications']]
   });
 
   const markAll = useMutation({

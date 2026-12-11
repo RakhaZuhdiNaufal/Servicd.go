@@ -8,6 +8,7 @@ import { PAYMENT_METHOD, PAYMENT_STATUS, PAYMENT_TYPE, sudahDibayar, type Paymen
 
 export interface StrukBooking {
   id: string;
+  status?: string;
   scheduled_at: string;
   estimated_cost: number | string;
   final_cost: number | string | null;
@@ -59,6 +60,8 @@ export const kertasSobek = {
 
 export function Struk({ booking }: { booking: StrukBooking }) {
   const payments = booking.payments ?? [];
+  const paidPayments = payments.filter((p) => p.status === 'paid');
+  const visiblePayments = paidPayments.length > 0 ? paidPayments : payments.filter((p) => p.status !== 'failed');
   const total = Number(booking.final_cost ?? booking.estimated_cost);
   const dibayar = sudahDibayar(payments);
   const sisa = Math.max(0, total - dibayar);
@@ -121,10 +124,10 @@ export function Struk({ booking }: { booking: StrukBooking }) {
       <Pemisah />
 
       <div className="space-y-0.5">
-        {payments.length === 0 ? (
+        {visiblePayments.length === 0 ? (
           <p className="text-center text-slate-600">- Belum ada pembayaran -</p>
         ) : (
-          payments.map((p) => (
+          visiblePayments.map((p) => (
             <div key={p.id}>
               <Baris label={PAYMENT_METHOD[p.method]}>{formatRp(p.amount)}</Baris>
               <p className="text-[11px] uppercase text-slate-500">

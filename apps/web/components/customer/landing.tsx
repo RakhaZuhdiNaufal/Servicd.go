@@ -13,6 +13,7 @@ import { Plate } from '@/components/customer/plate';
 import { EmptyState, ErrorState, SkeletonBlock } from '@/components/customer/states';
 import { CATEGORY_ICONS, SERVICE_CATEGORIES, getServiceCategory, type ServiceCategoryId } from '@/components/customer/booking/service-selector';
 import { INDONESIA_DOTS } from '@/components/customer/indonesia-dots';
+import { TestimonialShowcase } from '@/components/customer/testimonial-showcase';
 
 /*
  * Landing untuk tamu (desain: canvas "ServiceGo Landing Page" di Claude Design).
@@ -61,9 +62,7 @@ const h2 = 'text-[30px] sm:text-[40px] font-extrabold leading-[1.1] tracking-[-0
 const lead = 'text-[17px] leading-relaxed text-slate-600 dark:text-slate-400';
 
 /**
- * Memunculkan isinya dengan animasi naik-memudar saat masuk layar.
- * `fadeOut` membuatnya memudar lagi saat keluar layar, jadi section atas hilang
- * sementara section bawah muncul.
+ * Memunculkan isinya dengan animasi naik-memudar saat masuk layar (GPU-only, ringan saat scroll).
  */
 function Reveal({
   children,
@@ -77,70 +76,39 @@ function Reveal({
   const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
 
-  // Muncul sekali saat masuk layar (tanpa fadeOut).
+  // Muncul / memudar halus berbasis IntersectionObserver (tanpa scroll listener tiap frame).
   useEffect(() => {
     const el = ref.current;
-    if (!el || fadeOut) return;
+    if (!el) return;
     const io = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) {
+        if (fadeOut) {
+          setShown(entry.isIntersecting);
+        } else if (entry.isIntersecting) {
           setShown(true);
           io.disconnect();
         }
       },
-      { rootMargin: '0px 0px -12% 0px' }
+      { rootMargin: fadeOut ? '-6% 0px -6% 0px' : '0px 0px -10% 0px' }
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [fadeOut]);
-
-  /*
-   * fadeOut: opacity dihitung tiap frame dari posisi elemen terhadap layar, bukan
-   * dinyalakan/dimatikan di satu ambang — supaya perubahannya mengikuti scroll dan terasa mulus.
-   */
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !fadeOut) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    let raf = 0;
-    const hitung = () => {
-      raf = 0;
-      const r = el.getBoundingClientRect();
-      const vh = window.innerHeight;
-      const jepit = (n: number) => Math.min(1, Math.max(0, n));
-      const masuk = jepit((vh - r.top) / (vh * 0.4)); // naik saat tepi atas masuk layar
-      const keluar = jepit(r.bottom / (vh * 0.5)); // turun saat tepi bawah mendekati atas layar
-      const nilai = Math.min(masuk, keluar);
-      el.style.opacity = String(nilai);
-      el.style.transform = `translateY(${((1 - nilai) * 28).toFixed(1)}px)`;
-    };
-    const saatScroll = () => {
-      if (!raf) raf = requestAnimationFrame(hitung);
-    };
-
-    hitung();
-    window.addEventListener('scroll', saatScroll, { passive: true });
-    window.addEventListener('resize', saatScroll);
-    return () => {
-      window.removeEventListener('scroll', saatScroll);
-      window.removeEventListener('resize', saatScroll);
-      if (raf) cancelAnimationFrame(raf);
-    };
   }, [fadeOut]);
 
   return (
     <div
       ref={ref}
       style={fadeOut ? undefined : { transitionDelay: shown ? `${delay}ms` : '0ms' }}
-      className={
+      className={clsx(
+        'transition-[opacity,transform] duration-500 ease-out motion-reduce:transition-none',
         fadeOut
-          ? 'will-change-[opacity,transform]'
-          : clsx(
-              'transition-[opacity,transform] duration-700 ease-out motion-reduce:transition-none',
-              shown ? 'translate-y-0 opacity-100' : 'translate-y-8 opacity-0'
-            )
-      }
+          ? shown
+            ? 'opacity-100'
+            : 'opacity-25'
+          : shown
+            ? 'translate-y-0 opacity-100'
+            : 'translate-y-6 opacity-0'
+      )}
     >
       {children}
     </div>
@@ -181,9 +149,14 @@ export function GuestLanding() {
         </div>
       </div>
 
-      <Reveal>
-        <HowItWorks />
-      </Reveal>
+      {/* Testimoni 3D horizontal scroll diikuti HowItWorks tanpa celah terang di antaranya */}
+      <div>
+        <TestimonialShowcase />
+        <div className="bg-gradient-to-b from-[#11100E] to-slate-950 h-10 sm:h-14" aria-hidden />
+        <Reveal>
+          <HowItWorks />
+        </Reveal>
+      </div>
     </div>
   );
 }
@@ -214,6 +187,7 @@ function Hero({ branch }: { branch: Branch | null }) {
           }
         }}
         onTimeUpdate={(e) => {
+          if (revealed) return;
           const v = e.currentTarget;
           // Munculkan animasi saat mobil sudah mendekat
           if (v.currentTime >= 2.5 || v.ended) {
@@ -225,7 +199,7 @@ function Hero({ branch }: { branch: Branch | null }) {
         autoPlay
         muted
         playsInline
-        className="absolute inset-0 h-full w-full object-cover"
+        className="absolute inset-0 h-full w-full object-cover transform-gpu"
       />
 
       {/* Subtle cinematic gradient vignette: gelap atas untuk navbar, gelap bawah untuk CTA */}
@@ -647,7 +621,7 @@ function HowItWorks() {
       {/* Perbatasan ke footer: gelombang, bukan garis lurus */}
       <svg
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 block h-14 w-full fill-white sm:h-20 dark:fill-slate-900"
+        className="pointer-events-none absolute inset-x-0 bottom-0 block h-14 w-full fill-[var(--bg-base)] sm:h-20"
         viewBox="0 0 1440 80"
         preserveAspectRatio="none"
       >
@@ -700,10 +674,7 @@ function DottedIndonesiaMap({ branch, onPinClick }: { branch: Branch; onPinClick
 
       {/* Penanda lokasi bengkel */}
       <g className="cursor-pointer" onClick={onPinClick} role="button" aria-label={`Lihat detail ${branch.name}`}>
-        <circle cx={x} cy={y} r="16" fill="#F97316" fillOpacity="0.3">
-          <animate attributeName="r" values="12;30;12" dur="2.6s" repeatCount="indefinite" />
-          <animate attributeName="fill-opacity" values="0.35;0;0.35" dur="2.6s" repeatCount="indefinite" />
-        </circle>
+        <circle cx={x} cy={y} r="22" fill="#F97316" fillOpacity="0.22" />
         <circle cx={x} cy={y} r="9" fill="#EA580C" stroke="#fff" strokeWidth="3.5" />
         <circle cx={x} cy={y} r="30" fill="transparent" />
         <text x={x} y={y + 38} textAnchor="middle" className="fill-slate-900 dark:fill-white" fontSize="19" fontWeight="700">
@@ -883,10 +854,10 @@ function PromoSection() {
 
           {/* Kanan: mockup tablet + hp berisi voucher */}
           <div aria-hidden className="group relative mx-auto w-full max-w-[520px] select-none pb-8 pr-6">
-            {/* Blob gradasi oranye di belakang perangkat */}
+            {/* Cahaya gradasi oranye halus di belakang perangkat (tanpa filter blur-3xl agar scroll tetap ringan) */}
             <div
-              className="absolute -inset-6 rounded-full opacity-60 blur-3xl"
-              style={{ background: 'radial-gradient(closest-side, rgba(249,115,22,0.35), transparent)' }}
+              className="pointer-events-none absolute -inset-12 rounded-full"
+              style={{ background: 'radial-gradient(closest-side, rgba(249,115,22,0.22), transparent 72%)' }}
             />
             {/* Badge diskon melayang */}
             <div className="absolute -left-5 -top-9 z-10 rotate-[-8deg] rounded-xl bg-accent-500 px-4 py-2 text-lg font-extrabold text-slate-950 shadow-lg">

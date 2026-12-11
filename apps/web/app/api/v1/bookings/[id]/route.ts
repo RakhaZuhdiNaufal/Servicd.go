@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@servicego/database';
 import { apiSuccess, apiError, apiCatch } from '@/lib/response';
 import { getAuthenticatedUser } from '@/lib/auth';
+import { expireOverdueInitialPayments, getInitialPaymentDeadlineIso } from '@/lib/payment-expiration';
 
 export async function GET(
   request: NextRequest,
@@ -13,6 +14,8 @@ export async function GET(
     if (!user || !user.profileId) {
       return apiError('Profil pengguna tidak ditemukan', 404);
     }
+
+    await expireOverdueInitialPayments(id);
 
     const booking = await prisma.booking.findUnique({
       where: { id },
@@ -63,7 +66,13 @@ export async function GET(
       return apiError('Akses ditolak: Anda tidak berhak melihat data booking ini', 403);
     }
 
-    return apiSuccess(booking, 'Detail booking berhasil diambil');
+    return apiSuccess(
+      {
+        ...booking,
+        payment_deadline_at: getInitialPaymentDeadlineIso(booking)
+      },
+      'Detail booking berhasil diambil'
+    );
   } catch (error: any) {
     return apiCatch(error, 'Gagal mengambil detail booking');
   }

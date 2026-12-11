@@ -1,10 +1,13 @@
 import { NextRequest } from 'next/server';
 import { prisma, BookingStatus } from '@servicego/database';
 import { apiSuccess, apiError, apiCatch } from '@/lib/response';
+import { expireOverdueInitialPayments, getInitialPaymentDeadlineIso } from '@/lib/payment-expiration';
 import { isIsoDate, wibDayRange } from '@/lib/wib';
 
 export async function GET(request: NextRequest) {
   try {
+    await expireOverdueInitialPayments();
+
     const { searchParams } = new URL(request.url);
     const statusParam = searchParams.get('status');
     const startDateParam = searchParams.get('start_date');
@@ -109,6 +112,19 @@ export async function GET(request: NextRequest) {
               status: true,
               paid_at: true
             }
+          },
+          review: {
+            select: {
+              rating: true,
+              comment: true,
+              created_at: true
+            }
+          },
+          status_history: {
+            where: { status: BookingStatus.dikonfirmasi },
+            orderBy: { changed_at: 'asc' },
+            take: 1,
+            select: { status: true, changed_at: true }
           }
         },
         orderBy: { scheduled_at: 'desc' },
@@ -117,9 +133,14 @@ export async function GET(request: NextRequest) {
       })
     ]);
 
+    const enrichedBookings = bookings.map(({ status_history, ...b }) => ({
+      ...b,
+      payment_deadline_at: getInitialPaymentDeadlineIso({ ...b, status_history })
+    }));
+
     return apiSuccess(
       {
-        bookings,
+        bookings: enrichedBookings,
         meta: {
           total,
           page,
