@@ -5,10 +5,23 @@ export type AuthStackParams = {
   Register: undefined;
 };
 
+/** Tab bawah — susunannya disamakan dengan tab bar versi web di HP. */
+export type TabParams = {
+  Beranda: undefined;
+  Riwayat: undefined;
+  Notifikasi: undefined;
+  Akun: undefined;
+};
+
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
 export type AppStackParams = {
-  Bookings: undefined;
+  Tabs: NavigatorScreenParams<TabParams> | undefined;
   BookingDetail: { id: string };
   NewBooking: undefined;
   AddVehicle: undefined;
   Payment: { id: string; sisa: number };
+  Services: undefined;
+  ServiceDetail: { id: string };
+  Tutorial: undefined;
 };

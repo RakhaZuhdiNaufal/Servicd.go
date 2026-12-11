@@ -65,9 +65,9 @@ export type BookingRingkas = {
   scheduled_at: string;
   estimated_cost: number | string;
   final_cost: number | string | null;
-  vehicle: { plate_number: string; brand: string; model: string; vehicle_type: VehicleType };
+  vehicle: { id: string; plate_number: string; brand: string; model: string; vehicle_type: VehicleType };
   booking_services: Array<{ service: { name: string } }>;
-  branch: { name: string } | null;
+  branch: { id: string; name: string; address: string; phone: string } | null;
 };
 
 /** Booking versi lengkap (GET /bookings/[id]). */
@@ -107,4 +107,43 @@ export type Profile = {
   phone: string;
   email: string;
   role: 'admin' | 'customer';
+};
+
+/** Balasan GET /profile: profil + ringkasan servis. */
+export type ProfileResponse = {
+  profile: Profile;
+  stats: {
+    total_bookings: number;
+    total_spent: number;
+    last_service_date: string | null;
+  };
+};
+
+export type Notifikasi = {
+  id: string;
+  title: string;
+  message: string;
+  type?: string | null;
+  is_read: boolean;
+  created_at: string;
+};
+
+/** Balasan GET /notifications. */
+export type NotificationResponse = {
+  unread_count: number;
+  notifications: Notifikasi[];
+};
+
+/** Voucher dari GET /promos (bentuknya PromoDTO di packages/shared). */
+export type Promo = {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  badge: string | null;
+  discount_type: 'persen' | 'nominal';
+  discount_value: number;
+  max_discount: number | null;
+  min_spend: number | null;
+  valid_until: string | null;
 };
