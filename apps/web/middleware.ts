@@ -59,7 +59,39 @@ function cacheSimpan(token: string, auth: { id: string; email: string; profileId
   authCache.set(token, { exp, auth });
 }
 
+/**
+ * App Expo yang dijalankan sebagai web (`expo start --web`) berada di origin lain
+ * (localhost:8081), jadi browser memblokir panggilan ke API ini tanpa header CORS.
+ * Hanya berlaku saat `next dev` dan hanya untuk origin localhost/LAN — di produksi
+ * tidak ada header CORS sama sekali, jadi situs lain tetap tidak bisa memanggil API ini.
+ */
+function corsDev(origin: string | null): Record<string, string> | null {
+  if (process.env.NODE_ENV === 'production' || !origin) return null;
+  const boleh = /^http:\/\/(localhost|127\.0\.0\.1|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)[^/]*$/.test(origin);
+  if (!boleh) return null;
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '600',
+    Vary: 'Origin'
+  };
+}
+
 export async function middleware(request: NextRequest) {
+  const cors = request.nextUrl.pathname.startsWith('/api/v1') ? corsDev(request.headers.get('origin')) : null;
+
+  // Preflight tidak membawa Authorization, jadi dijawab sebelum pemeriksaan token.
+  if (cors && request.method === 'OPTIONS') {
+    return new NextResponse(null, { status: 204, headers: cors });
+  }
+
+  const res = await handle(request);
+  if (cors) for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+  return res;
+}
+
+async function handle(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
 
   // Hanya proses rute /api/v1/**
