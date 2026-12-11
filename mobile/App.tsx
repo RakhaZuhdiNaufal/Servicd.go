@@ -119,7 +119,8 @@ function Routes() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="dark-content" backgroundColor={C.bg} />
+      {/* RN 0.88 (SDK 58) membuang backgroundColor: Android selalu edge-to-edge. */}
+      <StatusBar barStyle="dark-content" />
       <AuthProvider>
         <NavigationContainer>
           <Routes />
