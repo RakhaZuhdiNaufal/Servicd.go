@@ -14,6 +14,7 @@ import React from 'react';
 import { ActivityIndicator, Image, StatusBar, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +29,7 @@ import HomeScreen from './src/screens/HomeScreen';
 import BookingListScreen from './src/screens/BookingListScreen';
 import BookingDetailScreen from './src/screens/BookingDetailScreen';
 import NewBookingScreen from './src/screens/NewBookingScreen';
+import VehiclesScreen from './src/screens/VehiclesScreen';
 import AddVehicleScreen from './src/screens/AddVehicleScreen';
 import PaymentScreen from './src/screens/PaymentScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
@@ -52,7 +54,7 @@ const headerStyle = {
 const TAB_IKON: Record<keyof TabParams, keyof typeof Ionicons.glyphMap> = {
   Beranda: 'home',
   Riwayat: 'time',
-  Notifikasi: 'notifications',
+  Booking: 'add-circle',
   Akun: 'person'
 };
 
@@ -62,7 +64,7 @@ function Tabs() {
       screenOptions={({ route }) => ({
         ...headerStyle,
         headerShown: false,
-        tabBarActiveTintColor: C.blue,
+        tabBarActiveTintColor: '#3B6287',
         tabBarInactiveTintColor: C.muted,
         tabBarStyle: { backgroundColor: C.card, borderTopColor: C.border },
         tabBarIcon: ({ color, size, focused }) => (
@@ -76,7 +78,18 @@ function Tabs() {
     >
       <Tab.Screen name="Beranda" component={HomeScreen} />
       <Tab.Screen name="Riwayat" component={BookingListScreen} />
-      <Tab.Screen name="Notifikasi" component={NotificationsScreen} />
+      {/* Tab Booking cuma pintasan: ketukannya dibelokkan ke layar NewBooking. */}
+      <Tab.Screen
+        name="Booking"
+        component={HomeScreen}
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault();
+            // Tujuannya ada di stack induk, bukan di tab ini.
+            navigation.getParent<NativeStackNavigationProp<AppStackParams>>()?.navigate('NewBooking');
+          }
+        })}
+      />
       <Tab.Screen name="Akun" component={AccountScreen} />
     </Tab.Navigator>
   );
@@ -115,10 +128,12 @@ function Routes() {
       <AppStack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
       <AppStack.Screen name="BookingDetail" component={BookingDetailScreen} options={{ title: 'Detail booking' }} />
       <AppStack.Screen name="NewBooking" component={NewBookingScreen} options={{ title: 'Booking baru' }} />
+      <AppStack.Screen name="Notifikasi" component={NotificationsScreen} options={{ headerShown: false }} />
+      <AppStack.Screen name="Vehicles" component={VehiclesScreen} options={{ title: 'Kendaraan saya' }} />
       <AppStack.Screen name="AddVehicle" component={AddVehicleScreen} options={{ title: 'Tambah kendaraan' }} />
       <AppStack.Screen name="Payment" component={PaymentScreen} options={{ title: 'Pembayaran' }} />
-      <AppStack.Screen name="Services" component={ServicesScreen} options={{ title: 'Harga layanan' }} />
-      <AppStack.Screen name="ServiceDetail" component={ServiceDetailScreen} options={{ title: 'Detail layanan' }} />
+      <AppStack.Screen name="Services" component={ServicesScreen} options={{ headerShown: false }} />
+      <AppStack.Screen name="ServiceDetail" component={ServiceDetailScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="Tutorial" component={TutorialScreen} options={{ title: 'Tutorial perawatan' }} />
       <AppStack.Screen name="ChatAdmin" component={ChatAdminScreen} options={{ title: 'Chat Admin' }} />
     </AppStack.Navigator>

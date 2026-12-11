@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Linking,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
-  View
+  View,
+  useWindowDimensions
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -14,48 +16,38 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../auth';
 import { api } from '../lib/api';
-import { bookingCode, fmtDate, fmtRp, fmtTime } from '../lib/format';
-import { CATEGORY_ICONS, formatDuration, getServiceCategory } from '../lib/kategori';
+import { bookingCode, fmtDate, fmtRp } from '../lib/format';
+import { CATEGORY_ICONS, getServiceCategory } from '../lib/kategori';
 import { useMobileSupportChat } from '../lib/supportChat';
-import type { BookingRingkas, Promo, Service, Vehicle } from '../lib/types';
+import type { BookingRingkas, NotificationResponse, Promo, Service, Vehicle } from '../lib/types';
 import { ErrorBox, Loading } from '../components/ui';
-import { C, mono, STATUS_BADGE, STATUS_COLOR } from '../theme';
+import { AppHeader } from '../components/AppHeader';
+import { PromoPopup } from '../components/PromoPopup';
+import { mono, P, STATUS_BADGE } from '../theme';
 import type { AppStackParams } from '../navigation';
 
 type Nav = NativeStackNavigationProp<AppStackParams>;
 
-const PROGRESS = ['Diterima', 'Dikonfirmasi', 'Dikerjakan', 'Siap diambil'];
+/** Satu track progres, 4 tahap. */
+const TAHAP = ['Diterima', 'Dikonfirmasi', 'Sedang dikerjakan', 'Siap diambil'];
 
-type QuickTile = {
-  id: string;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  bg: string;
-  color: string;
-  onPress: () => void;
-};
-
-/**
- * Beranda mobile bergaya super-app (Gojek / GoPay):
- * - Header biru dengan search bar, chat admin, dan ringkasan booking/garasi
- * - Grid menu cepat 2x4
- * - Strip status cepat & kartu booking aktif ringkas
- * - Carousel horizontal promo & layanan populer
- */
 export default function HomeScreen() {
   const navigation = useNavigation<Nav>();
   const { session } = useAuth();
   const insets = useSafeAreaInsets();
-  const safeTop = Math.max(16, insets.top + 10);
-  const safeSide = Math.max(16, insets.left + 12, insets.right + 12);
+  const { width } = useWindowDimensions();
+  const safeTop = Math.max(14, insets.top + 8);
+  const pad = 16;
   const { unreadFromAdmin } = useMobileSupportChat(session?.user.id ?? null);
 
   const [bookings, setBookings] = useState<BookingRingkas[] | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [promos, setPromos] = useState<Promo[]>([]);
+  const [belumDibaca, setBelumDibaca] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(false);
+  const [slide, setSlide] = useState(0);
 
   const muat = useCallback(async () => {
     try {
@@ -69,6 +61,9 @@ export default function HomeScreen() {
     } catch (e: any) {
       setError(e.message);
     }
+    api<NotificationResponse>('/api/v1/notifications')
+      .then((n) => setBelumDibaca(n.unread_count))
+      .catch(() => setBelumDibaca(0));
     api<Service[]>('/api/v1/services', { auth: false }).then(setServices).catch(() => setServices([]));
     api<Promo[]>('/api/v1/promos', { auth: false }).then(setPromos).catch(() => setPromos([]));
   }, []);
@@ -76,6 +71,9 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       muat();
+      // Header beranda biru gelap; tab lain tetap terang.
+      StatusBar.setBarStyle('light-content');
+      return () => StatusBar.setBarStyle('dark-content');
     }, [muat])
   );
 
@@ -92,7 +90,7 @@ export default function HomeScreen() {
 
   if (!bookings && error) {
     return (
-      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: safeTop + 12, paddingHorizontal: safeSide }}>
+      <View style={{ flex: 1, backgroundColor: P.surface, paddingTop: safeTop + 12, paddingHorizontal: pad }}>
         <ErrorBox message={error} onRetry={muat} />
       </View>
     );
@@ -103,222 +101,135 @@ export default function HomeScreen() {
     .filter((b) => b.status === 'menunggu' || b.status === 'dikonfirmasi' || b.status === 'diproses')
     .sort((a, b) => +new Date(a.scheduled_at) - +new Date(b.scheduled_at));
   const next = aktif[0];
+  const slideW = Math.round((width - pad * 2) * 0.88);
 
-  const tiles: QuickTile[] = [
-    {
-      id: 'booking',
-      label: 'Booking Servis',
-      icon: 'calendar',
-      bg: '#DBEAFE',
-      color: C.blue,
-      onPress: () => navigation.navigate('NewBooking')
-    },
-    {
-      id: 'chat',
-      label: 'Chat Admin',
-      icon: 'chatbubbles',
-      bg: '#DCFCE7',
-      color: '#15803D',
-      onPress: () => navigation.navigate('ChatAdmin')
-    },
-    {
-      id: 'garasi',
-      label: 'Kendaraan',
-      icon: 'car-sport',
-      bg: '#FFEDD5',
-      color: '#C2410C',
-      onPress: () => navigation.navigate('AddVehicle')
-    },
-    {
-      id: 'harga',
-      label: 'Semua Layanan',
-      icon: 'grid',
-      bg: '#EDE9FE',
-      color: '#6D28D9',
-      onPress: () => navigation.navigate('Services')
-    },
-    {
-      id: 'mesin',
-      label: 'Mesin & Oli',
-      icon: 'water',
-      bg: '#FEF3C7',
-      color: '#B45309',
-      onPress: () => navigation.navigate('Services')
-    },
-    {
-      id: 'rem',
-      label: 'Rem & Kaki',
-      icon: 'disc',
-      bg: '#FEE2E2',
-      color: '#B91C1C',
-      onPress: () => navigation.navigate('Services')
-    },
-    {
-      id: 'ac',
-      label: 'AC & Kabin',
-      icon: 'snow',
-      bg: '#E0F2FE',
-      color: '#0369A1',
-      onPress: () => navigation.navigate('Services')
-    },
-    {
-      id: 'riwayat',
-      label: 'Riwayat',
-      icon: 'receipt',
-      bg: '#F1F5F9',
-      color: '#334155',
-      onPress: () => navigation.navigate('Tabs', { screen: 'Riwayat' })
-    }
+  const menu = [
+    { id: 'booking', label: 'Booking', icon: 'calendar' as const, isi: true, go: () => navigation.navigate('NewBooking') },
+    { id: 'oli', label: 'Mesin & Oli', icon: 'water-outline' as const, isi: false, go: () => navigation.navigate('Services') },
+    { id: 'ac', label: 'AC & Kabin', icon: 'snow-outline' as const, isi: false, go: () => navigation.navigate('Services') },
+    { id: 'lain', label: 'Lainnya', icon: 'grid-outline' as const, isi: false, go: () => navigation.navigate('Services') }
   ];
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: C.bg }}
-      contentContainerStyle={{ paddingBottom: Math.max(24, insets.bottom + 14) }}
+      style={{ flex: 1, backgroundColor: P.surface }}
+      contentContainerStyle={{ paddingBottom: Math.max(24, insets.bottom + 16) }}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor="#fff" />}
+      refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={P.primary} />}
     >
-      {/* Header Biru ala GoPay / Gojek */}
-      <View style={[s.heroHeader, { paddingTop: safeTop, paddingHorizontal: safeSide }]}>
-        {/* Search Bar + Chat + Profil */}
-        <View style={s.topRow}>
-          <Pressable onPress={() => navigation.navigate('Services')} style={s.searchPill}>
-            <Ionicons name="search" size={18} color={C.sub} />
-            <Text style={s.searchText} numberOfLines={1}>
-              Cari servis, ganti oli, tune-up…
-            </Text>
-          </Pressable>
+      <PromoPopup onBooking={() => navigation.navigate('NewBooking')} />
 
-          <Pressable onPress={() => navigation.navigate('ChatAdmin')} style={s.iconCircle}>
-            <Ionicons name="chatbubble-ellipses" size={20} color="#fff" />
-            {unreadFromAdmin > 0 ? (
-              <View style={s.unreadDot}>
-                <Text style={s.unreadText}>{unreadFromAdmin > 9 ? '9+' : unreadFromAdmin}</Text>
-              </View>
-            ) : null}
-          </Pressable>
+      <AppHeader
+        judul="ServiceGo"
+        onChat={() => navigation.navigate('ChatAdmin')}
+        unread={unreadFromAdmin}
+        onNotif={() => navigation.navigate('Notifikasi')}
+        belumDibaca={belumDibaca}
+        onProfile={() => navigation.navigate('Tabs', { screen: 'Akun' })}
+        paddingBottom={36}
+      />
 
-          <Pressable onPress={() => navigation.navigate('Tabs', { screen: 'Akun' })} style={s.iconCircle}>
-            <Ionicons name="person" size={20} color="#fff" />
-          </Pressable>
-        </View>
-
-        {/* Kartu Wallet / Status Cepat */}
-        <View style={s.walletCard}>
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Text style={s.walletEyebrow}>SERVICEGO DEPOK</Text>
-            <Text style={s.walletBig} numberOfLines={1}>
-              {next ? STATUS_BADGE[next.status] : 'Siap Servis'}
-            </Text>
-            <Text style={s.walletSub} numberOfLines={2}>
-              {next
-                ? `${next.vehicle.brand} ${next.vehicle.model} · ${fmtDate(next.scheduled_at)}`
-                : `${vehicles.length} kendaraan tersimpan`}
-            </Text>
-          </View>
-
-          <View style={s.walletActions}>
-            <Pressable
-              onPress={() => (next ? navigation.navigate('BookingDetail', { id: next.id }) : navigation.navigate('NewBooking'))}
-              style={s.walletBtn}
-            >
-              <Ionicons name={next ? 'eye-outline' : 'add-circle'} size={20} color="#fff" />
-              <Text style={s.walletBtnText}>{next ? 'Detail' : 'Booking'}</Text>
-            </Pressable>
-
-            <Pressable onPress={() => navigation.navigate('ChatAdmin')} style={s.walletBtn}>
-              <Ionicons name="headset-outline" size={20} color="#fff" />
-              <Text style={s.walletBtnText}>Chat CS</Text>
-            </Pressable>
-          </View>
-        </View>
+      {/* Search bar mengambang di batas header & isi */}
+      <View style={{ paddingHorizontal: pad, marginTop: -20, zIndex: 2 }}>
+        <Pressable onPress={() => navigation.navigate('Services')} style={s.search}>
+          <Ionicons name="search" size={18} color={P.primary} />
+          <Text style={s.searchText} numberOfLines={1}>
+            Cari servis, ganti oli, tune-up...
+          </Text>
+        </Pressable>
       </View>
 
-      {/* Body */}
-      <View style={{ paddingHorizontal: safeSide, gap: 20, marginTop: 16 }}>
-        {/* Grid Ikon 2x4 ala Gojek */}
-        <View style={s.gridCard}>
-          {tiles.map((t) => (
-            <Pressable
-              key={t.id}
-              onPress={t.onPress}
-              style={({ pressed }) => [s.tileItem, pressed && { opacity: 0.75 }]}
+      <View style={{ paddingHorizontal: pad, paddingTop: 16, gap: 20 }}>
+        {/* Carousel promo unggulan */}
+        {promos.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={slideW + 12}
+              decelerationRate="fast"
+              contentContainerStyle={{ gap: 12 }}
+              onMomentumScrollEnd={(e) =>
+                setSlide(Math.round(e.nativeEvent.contentOffset.x / (slideW + 12)))
+              }
             >
-              <View style={[s.tileIcon, { backgroundColor: t.bg }]}>
-                <Ionicons name={t.icon} size={24} color={t.color} />
-              </View>
-              <Text style={s.tileLabel} numberOfLines={2}>
-                {t.label}
+              {promos.map((p) => (
+                <Pressable
+                  key={p.id}
+                  onPress={() => navigation.navigate('NewBooking')}
+                  style={[s.slide, { width: slideW }]}
+                >
+                  {/* Poster yang sama dengan iklan pembuka; teksnya sudah ada di gambar. */}
+                  <Image
+                    source={require('../../assets/promo-pengguna-awal.webp')}
+                    style={s.slideImg}
+                    resizeMode="cover"
+                  />
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <View style={s.dots}>
+              {promos.map((p, i) => (
+                <View key={p.id} style={[s.dot, i === slide && s.dotOn]} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {/* Kartu servis berjalan */}
+        {next ? <KartuAktif b={next} nav={navigation} /> : null}
+
+        {/* Menu cepat 4 aksi */}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {menu.map((m) => (
+            <Pressable
+              key={m.id}
+              onPress={m.go}
+              style={({ pressed }) => [{ flex: 1, alignItems: 'center', gap: 6 }, pressed && { opacity: 0.7 }]}
+            >
+              <Ionicons name={m.icon} size={26} color={P.primary} />
+              <Text style={[s.menuLabel, m.isi && { color: P.primary, fontWeight: '700' }]} numberOfLines={1}>
+                {m.label}
               </Text>
             </Pressable>
           ))}
         </View>
 
-        {/* Strip Ringkas Horizontal ala Gojek */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-          <Pressable
-            onPress={() => (next ? navigation.navigate('BookingDetail', { id: next.id }) : navigation.navigate('NewBooking'))}
-            style={s.miniPill}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.miniLabel}>Booking Aktif</Text>
-              <Text style={s.miniVal} numberOfLines={1}>
-                {aktif.length > 0 ? `${aktif.length} Berjalan` : 'Buat Baru'}
-              </Text>
-            </View>
-            <Ionicons name="calendar-outline" size={20} color={C.blue} />
-          </Pressable>
-
-          <Pressable onPress={() => navigation.navigate('Tabs', { screen: 'Akun' })} style={s.miniPill}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.miniLabel}>Garasi Saya</Text>
-              <Text style={s.miniVal} numberOfLines={1}>
-                {vehicles.length} Kendaraan
-              </Text>
-            </View>
-            <Ionicons name="car-outline" size={20} color={C.accent} />
-          </Pressable>
-
-          <Pressable onPress={() => navigation.navigate('ChatAdmin')} style={s.miniPill}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.miniLabel}>Bantuan CS</Text>
-              <Text style={s.miniVal} numberOfLines={1}>
-                Chat Admin
-              </Text>
-            </View>
-            <Ionicons name="chatbubble-outline" size={20} color="#059669" />
-          </Pressable>
-        </ScrollView>
-
-        {/* Kartu Booking Aktif (Ringkas & Mobile-Friendly) */}
-        {next ? <ActiveBookingCompact b={next} nav={navigation} /> : null}
-
-        {/* Spesial Buat Kamu (Carousel Promo Horizontal) */}
+        {/* Spesial buat kamu */}
         {promos.length > 0 ? (
-          <View style={{ gap: 10 }}>
-            <View style={s.secHead}>
-              <Text style={s.secTitle}>Spesial buat kamu</Text>
-              <Pressable onPress={() => navigation.navigate('NewBooking')} hitSlop={8}>
-                <Text style={s.secLink}>Pakai promo →</Text>
-              </Pressable>
-            </View>
+          <View style={{ gap: 12 }}>
+            <Judul
+              teks="Spesial buat kamu"
+              aksi="Pakai promo"
+              onPress={() => navigation.navigate('NewBooking')}
+            />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
               {promos.map((p) => (
-                <Pressable key={p.id} onPress={() => navigation.navigate('NewBooking')} style={s.promoCard}>
-                  <View style={s.promoBadge}>
-                    <Text style={s.promoBadgeText}>
-                      {p.discount_type === 'nominal' ? `HEMAT ${fmtRp(p.discount_value)}` : `DISKON ${p.discount_value}%`}
+                <Pressable
+                  key={p.id}
+                  onPress={() => navigation.navigate('NewBooking')}
+                  style={s.promoCard}
+                >
+                  <View style={s.promoBlob} pointerEvents="none" />
+                  <View style={{ gap: 8 }}>
+                    <View style={s.promoBadge}>
+                      <Text style={s.promoBadgeText}>
+                        {p.discount_type === 'nominal'
+                          ? `HEMAT ${fmtRp(p.discount_value)}`
+                          : `DISKON ${p.discount_value}%`}
+                      </Text>
+                    </View>
+                    <Text style={s.promoTitle} numberOfLines={2}>
+                      {p.title}
                     </Text>
                   </View>
-                  <Text style={s.promoTitle} numberOfLines={2}>
-                    {p.title}
-                  </Text>
                   <View style={s.promoFoot}>
-                    <View style={s.promoCodeBox}>
-                      <Text style={s.promoCode}>{p.code}</Text>
+                    <View style={s.promoCode}>
+                      <Text style={s.promoCodeText}>{p.code}</Text>
                     </View>
                     <Text style={s.promoExp} numberOfLines={1}>
-                      {p.valid_until ? `s/d ${fmtDate(p.valid_until)}` : 'Berlaku'}
+                      {p.valid_until ? `s/d ${fmtDate(p.valid_until)}` : 'Tanpa batas'}
                     </Text>
                   </View>
                 </Pressable>
@@ -327,336 +238,364 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {/* Layanan Populer (Carousel Horizontal) */}
+        {/* Layanan populer — grid 2 kolom */}
         {services.length > 0 ? (
-          <View style={{ gap: 10 }}>
-            <View style={s.secHead}>
-              <Text style={s.secTitle}>Layanan populer</Text>
-              <Pressable onPress={() => navigation.navigate('Services')} hitSlop={8}>
-                <Text style={s.secLink}>Lihat semua →</Text>
-              </Pressable>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
-              {services.slice(0, 6).map((sv) => {
-                const cat = getServiceCategory(sv.name, sv.description);
-                return (
-                  <Pressable
-                    key={sv.id}
-                    onPress={() => navigation.navigate('ServiceDetail', { id: sv.id })}
-                    style={s.svcCard}
-                  >
-                    <View style={s.svcTop}>
-                      <Ionicons name={CATEGORY_ICONS[cat]} size={20} color={C.blue} />
-                      <Text style={s.svcDur}>{formatDuration(sv.duration_minutes)}</Text>
-                    </View>
+          <View style={{ gap: 12 }}>
+            <Judul teks="Layanan populer" aksi="Lihat semua" onPress={() => navigation.navigate('Services')} />
+            <View style={s.grid}>
+              {services.slice(0, 4).map((sv) => (
+                <Pressable
+                  key={sv.id}
+                  onPress={() => navigation.navigate('ServiceDetail', { id: sv.id })}
+                  style={s.svcCard}
+                >
+                  <View style={s.svcIcon}>
+                    <Ionicons
+                      name={CATEGORY_ICONS[getServiceCategory(sv.name, sv.description)]}
+                      size={18}
+                      color={P.primary}
+                    />
+                  </View>
+                  <View style={{ gap: 4, paddingHorizontal: 14, paddingBottom: 14 }}>
                     <Text style={s.svcName} numberOfLines={2}>
                       {sv.name}
                     </Text>
-                    <Text style={s.svcPrice}>{fmtRp(sv.price)}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+                    <Text style={s.svcSub} numberOfLines={2}>
+                      {sv.description || 'Dikerjakan teknisi ServiceGo'}
+                    </Text>
+                    <View style={s.svcFoot}>
+                      <Text style={s.svcPrice}>{fmtRp(sv.price)}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                        <Text style={s.link}>Detail</Text>
+                        <Ionicons name="arrow-forward" size={13} color={P.primary} />
+                      </View>
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
           </View>
         ) : null}
 
-        {/* Garasi Saya (Carousel Horizontal Kendaraan) */}
-        <View style={{ gap: 10 }}>
-          <View style={s.secHead}>
-            <Text style={s.secTitle}>Kendaraan kamu</Text>
-            <Pressable onPress={() => navigation.navigate('AddVehicle')} hitSlop={8}>
-              <Text style={s.secLink}>+ Tambah</Text>
+        {/* Kendaraan kamu — daftar garasi */}
+        <View style={{ gap: 12 }}>
+          <Judul teks="Kendaraan kamu" aksi="Tambah" ikon="add" onPress={() => navigation.navigate('AddVehicle')} />
+          {vehicles.length === 0 ? (
+            <Pressable onPress={() => navigation.navigate('AddVehicle')} style={s.vehEmpty}>
+              <Ionicons name="car-outline" size={22} color={P.onSurfaceVariant} />
+              <Text style={s.vehEmptyText}>Belum ada kendaraan. Tambah dulu sebelum booking.</Text>
             </Pressable>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-            {vehicles.map((v) => (
-              <Pressable
-                key={v.id}
-                onPress={() => navigation.navigate('NewBooking')}
-                style={s.vehCard}
-              >
-                <View style={s.plate}>
-                  <Text style={s.plateText}>{v.plate_number}</Text>
-                </View>
-                <Text style={s.vehName} numberOfLines={1}>
-                  {v.brand} {v.model}
-                </Text>
-                <Text style={s.vehSub}>
-                  {v.vehicle_type} · {v.year}
-                </Text>
-              </Pressable>
-            ))}
-            <Pressable onPress={() => navigation.navigate('AddVehicle')} style={s.vehAddCard}>
-              <Ionicons name="add-circle-outline" size={26} color={C.blue} />
-              <Text style={s.vehAddText}>Tambah Mobil/Motor</Text>
-            </Pressable>
-          </ScrollView>
+          ) : (
+            <View style={s.vehList}>
+              {vehicles.map((v, i) => {
+                const diservis = next?.vehicle.id === v.id;
+                return (
+                  <Pressable
+                    key={v.id}
+                    onPress={() => navigation.navigate('NewBooking')}
+                    style={[s.vehRow, i > 0 && { borderTopWidth: 1, borderTopColor: P.outlineVariant }]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
+                      <View style={[s.vehIcon, diservis && { backgroundColor: P.secondary95 }]}>
+                        <Ionicons
+                          name="car-sport"
+                          size={18}
+                          color={diservis ? P.secondary : P.onSurfaceVariant}
+                        />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={s.vehName} numberOfLines={1}>
+                          {v.brand} {v.model}
+                        </Text>
+                        <Text style={[s.vehSub, diservis && { color: P.secondary }]} numberOfLines={1}>
+                          {diservis ? `${v.year} · Sedang diservis` : `${v.vehicle_type} · ${v.year}`}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={[s.plate, diservis && { backgroundColor: P.inverseSurface }]}>
+                      <Text style={[s.plateText, diservis && { color: P.inverseOnSurface }]}>
+                        {v.plate_number}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
         </View>
       </View>
     </ScrollView>
   );
 }
 
-function ActiveBookingCompact({ b, nav }: { b: BookingRingkas; nav: Nav }) {
+function Judul({
+  teks,
+  aksi,
+  ikon,
+  onPress
+}: {
+  teks: string;
+  aksi: string;
+  ikon?: 'add';
+  onPress: () => void;
+}) {
+  return (
+    <View style={s.judulRow}>
+      <Text style={s.judul}>{teks}</Text>
+      <Pressable onPress={onPress} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+        {ikon === 'add' ? <Ionicons name="add" size={16} color={P.primary} /> : null}
+        <Text style={s.link}>{aksi}</Text>
+        {ikon ? null : <Ionicons name="arrow-forward" size={13} color={P.primary} />}
+      </Pressable>
+    </View>
+  );
+}
+
+function KartuAktif({ b, nav }: { b: BookingRingkas; nav: Nav }) {
   const step = b.status === 'diproses' ? 3 : b.status === 'dikonfirmasi' ? 2 : 1;
-  const layanan = b.booking_services.map((bs) => bs.service.name).join(', ');
 
   return (
-    <Pressable onPress={() => nav.navigate('BookingDetail', { id: b.id })} style={s.activeCard}>
-      <View style={s.activeHead}>
-        <View style={[s.badge, { backgroundColor: `${STATUS_COLOR[b.status]}1A` }]}>
-          <Text style={[s.badgeText, { color: STATUS_COLOR[b.status] }]}>{STATUS_BADGE[b.status]}</Text>
+    <View style={s.aktif}>
+      <View style={s.aktifHead}>
+        <View style={s.statusBadge}>
+          <View style={s.statusDot} />
+          <Text style={s.statusText}>{STATUS_BADGE[b.status]}</Text>
         </View>
-        <Text style={s.activeCode}>{bookingCode(b.id)}</Text>
+        <Text style={s.kode}>{bookingCode(b.id)}</Text>
       </View>
 
-      <View style={{ gap: 3 }}>
-        <Text style={s.activeTitle} numberOfLines={1}>
+      <View style={{ gap: 2 }}>
+        <Text style={s.aktifTitle} numberOfLines={2}>
           {b.vehicle.brand} {b.vehicle.model} · {b.vehicle.plate_number}
         </Text>
-        <Text style={s.activeSub} numberOfLines={1}>
-          {fmtDate(b.scheduled_at)} · {fmtTime(b.scheduled_at)} WIB
+        <Text style={s.aktifSub}>
+          {b.booking_services.length} layanan · {fmtDate(b.scheduled_at)}
         </Text>
-        {layanan ? (
-          <Text style={s.activeSvc} numberOfLines={2}>
-            {layanan}
-          </Text>
-        ) : null}
       </View>
 
-      <View style={{ flexDirection: 'row', gap: 5 }}>
-        {PROGRESS.map((p, i) => (
-          <View key={p} style={{ flex: 1, gap: 4 }}>
-            <View style={[s.progBar, { backgroundColor: i < step ? C.accent : C.border }]} />
-            <Text style={[s.progLbl, i === step - 1 && { color: C.ink, fontWeight: '700' }]} numberOfLines={1}>
-              {p}
-            </Text>
-          </View>
-        ))}
-      </View>
-
-      <View style={s.activeFoot}>
-        <Text style={s.activePrice}>{fmtRp(b.final_cost ?? b.estimated_cost)}</Text>
-        <View style={s.activeBtns}>
-          {b.branch?.phone ? (
-            <Pressable
-              onPress={() => Linking.openURL(`tel:${b.branch!.phone.replace(/[^0-9+]/g, '')}`)}
-              style={s.smallOutlineBtn}
-            >
-              <Ionicons name="call-outline" size={14} color={C.ink} />
-              <Text style={s.smallOutlineText}>Telepon</Text>
-            </Pressable>
-          ) : null}
-          <View style={s.smallBlueBtn}>
-            <Text style={s.smallBlueText}>Lihat Detail</Text>
-          </View>
+      <View style={{ gap: 6 }}>
+        <View style={s.trackHead}>
+          <Text style={s.trackNow}>{TAHAP[step - 1]}</Text>
+          <Text style={s.trackStep}>Tahap {step}/4</Text>
+        </View>
+        <View style={s.track}>
+          <View style={[s.trackFill, { width: `${(step / 4) * 100}%` }]} />
         </View>
       </View>
-    </Pressable>
+
+      <View style={s.aktifFoot}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+          <Text style={s.aktifSub}>Estimasi:</Text>
+          <Text style={s.aktifPrice}>{fmtRp(b.final_cost ?? b.estimated_cost)}</Text>
+        </View>
+        <Pressable onPress={() => nav.navigate('BookingDetail', { id: b.id })} style={s.aktifBtn}>
+          <Text style={s.aktifBtnText}>Lihat Detail</Text>
+          <Ionicons name="arrow-forward" size={14} color="#fff" />
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  heroHeader: {
-    backgroundColor: '#1E3A8A',
-    paddingBottom: 20,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    gap: 14
-  },
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  searchPill: {
-    flex: 1,
-    minWidth: 0,
+  search: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#fff',
+    backgroundColor: P.surfaceLowest,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    minHeight: 42
-  },
-  searchText: { flex: 1, fontSize: 13, color: C.sub },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  unreadDot: {
-    position: 'absolute',
-    top: -3,
-    right: -3,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#EF4444',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4
-  },
-  unreadText: { color: '#fff', fontSize: 10, fontWeight: '800' },
-
-  walletCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: 'rgba(15,23,42,0.45)',
-    borderRadius: 18,
-    padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)'
+    borderColor: P.outlineVariant,
+    paddingHorizontal: 16,
+    minHeight: 44,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4
   },
-  walletEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1, color: '#93C5FD' },
-  walletBig: { fontSize: 20, fontWeight: '800', color: '#fff' },
-  walletSub: { fontSize: 12, color: '#E2E8F0', lineHeight: 16 },
-  walletActions: { flexDirection: 'row', gap: 8 },
-  walletBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    minWidth: 62
-  },
-  walletBtnText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  searchText: { flex: 1, fontSize: 14, color: P.onSurfaceVariant },
 
-  gridCard: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    backgroundColor: C.card,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: C.border,
-    paddingVertical: 14,
-    paddingHorizontal: 6,
-    rowGap: 14
-  },
-  tileItem: { width: '25%', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
-  tileIcon: { width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  tileLabel: { fontSize: 12, fontWeight: '600', color: C.ink, textAlign: 'center', lineHeight: 15 },
-
-  miniPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: C.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.border,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    minWidth: 148
-  },
-  miniLabel: { fontSize: 11, color: C.sub },
-  miniVal: { fontSize: 14, fontWeight: '800', color: C.ink },
-
-  secHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  secTitle: { fontSize: 17, fontWeight: '800', color: C.ink, flexShrink: 1 },
-  secLink: { fontSize: 13, fontWeight: '700', color: C.blue },
-
-  promoCard: {
-    width: 224,
-    backgroundColor: '#0F172A',
+  slide: {
+    height: 156,
     borderRadius: 16,
-    padding: 14,
-    gap: 10,
-    justifyContent: 'space-between'
+    backgroundColor: P.inverseSurface,
+    overflow: 'hidden'
   },
-  promoBadge: { alignSelf: 'flex-start', backgroundColor: C.accent, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  promoBadgeText: { fontSize: 11, fontWeight: '800', color: '#fff' },
-  promoTitle: { fontSize: 14, fontWeight: '700', color: '#fff', lineHeight: 19 },
-  promoFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  promoCodeBox: { backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  promoCode: { fontFamily: mono, fontSize: 11, fontWeight: '700', color: '#fff' },
-  promoExp: { fontSize: 11, color: '#CBD5E1', flexShrink: 1 },
+  slideImg: { width: '100%', height: '100%' },
+  dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: P.outlineVariant },
+  dotOn: { width: 16, backgroundColor: P.primary },
 
-  svcCard: {
-    width: 176,
-    backgroundColor: C.card,
+  aktif: {
+    backgroundColor: P.surfaceLowest,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: 14,
-    gap: 8,
-    justifyContent: 'space-between'
-  },
-  svcTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  svcDur: { fontSize: 11, color: C.sub, fontWeight: '600' },
-  svcName: { fontSize: 14, fontWeight: '700', color: C.ink, lineHeight: 19 },
-  svcPrice: { fontSize: 15, fontWeight: '800', color: C.blue },
-
-  vehCard: {
-    width: 164,
-    backgroundColor: C.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: 12,
-    gap: 6
-  },
-  plate: { alignSelf: 'flex-start', backgroundColor: '#111827', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  plateText: { color: '#fff', fontFamily: mono, fontWeight: '700', fontSize: 11, letterSpacing: 0.8 },
-  vehName: { fontSize: 14, fontWeight: '700', color: C.ink },
-  vehSub: { fontSize: 12, color: C.sub },
-  vehAddCard: {
-    width: 130,
-    backgroundColor: C.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: '#93C5FD',
-    padding: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6
-  },
-  vehAddText: { fontSize: 12, fontWeight: '700', color: C.blue, textAlign: 'center' },
-
-  activeCard: {
-    backgroundColor: C.card,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: C.border,
     padding: 16,
     gap: 12
   },
-  activeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeText: { fontSize: 12, fontWeight: '700' },
-  activeCode: { fontFamily: mono, fontSize: 12, color: C.sub },
-  activeTitle: { fontSize: 15, fontWeight: '800', color: C.ink },
-  activeSub: { fontSize: 13, color: C.sub },
-  activeSvc: { fontSize: 13, color: '#334155', lineHeight: 18 },
-  progBar: { height: 5, borderRadius: 3 },
-  progLbl: { fontSize: 10, color: C.sub },
-  activeFoot: {
+  aktifHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: P.secondary95,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4
+  },
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: P.secondary },
+  statusText: { fontSize: 12, fontWeight: '600', color: P.secondary },
+  kode: { fontFamily: mono, fontSize: 12, fontWeight: '600', color: P.onSurfaceVariant, letterSpacing: 0.4 },
+  aktifTitle: { fontSize: 20, fontWeight: '600', color: P.onSurface, lineHeight: 28, letterSpacing: -0.15 },
+  aktifSub: { fontSize: 12, color: P.onSurfaceVariant },
+  trackHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  trackNow: { fontSize: 11, fontWeight: '600', color: P.onSurface },
+  trackStep: { fontSize: 11, fontWeight: '600', color: P.onSurfaceVariant },
+  track: { height: 6, borderRadius: 3, backgroundColor: P.surfaceHigh, overflow: 'hidden' },
+  trackFill: { height: '100%', borderRadius: 3, backgroundColor: P.primary },
+  aktifFoot: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
     borderTopWidth: 1,
-    borderTopColor: C.border,
-    paddingTop: 10,
-    flexWrap: 'wrap'
+    borderTopColor: P.outlineVariant,
+    paddingTop: 10
   },
-  activePrice: { fontSize: 16, fontWeight: '800', color: C.ink },
-  activeBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  smallOutlineBtn: {
+  aktifPrice: { fontFamily: mono, fontSize: 13, fontWeight: '600', color: P.onSurface },
+  aktifBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    backgroundColor: P.primary,
     borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7
+    paddingHorizontal: 14,
+    paddingVertical: 9
   },
-  smallOutlineText: { fontSize: 12, fontWeight: '700', color: C.ink },
-  smallBlueBtn: { backgroundColor: C.blue, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 7 },
-  smallBlueText: { fontSize: 12, fontWeight: '700', color: '#fff' }
+  aktifBtnText: { fontSize: 12, fontWeight: '600', color: '#fff' },
+
+  menuLabel: { fontSize: 11, fontWeight: '600', color: P.onSurface },
+
+  judulRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  judul: { fontSize: 16, fontWeight: '600', color: P.onSurface, flexShrink: 1 },
+  link: { fontSize: 12, fontWeight: '600', color: P.primary },
+
+  promoCard: {
+    width: 236,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: P.primary90,
+    backgroundColor: P.primary95,
+    padding: 14,
+    gap: 16,
+    overflow: 'hidden',
+    justifyContent: 'space-between'
+  },
+  promoBlob: {
+    position: 'absolute',
+    top: -24,
+    right: -24,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: 'rgba(255,255,255,0.5)'
+  },
+  promoBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: P.surfaceLowest,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 2
+  },
+  promoBadgeText: { fontSize: 11, fontWeight: '600', color: P.primary, letterSpacing: 0.3 },
+  promoTitle: { fontSize: 14, fontWeight: '600', color: P.onSurface, lineHeight: 19 },
+  promoFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: P.primary90,
+    borderStyle: 'dashed',
+    paddingTop: 10
+  },
+  promoCode: {
+    backgroundColor: P.surfaceLowest,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4
+  },
+  promoCodeText: { fontFamily: mono, fontSize: 12, fontWeight: '600', color: P.primary, letterSpacing: 0.4 },
+  promoExp: { fontSize: 12, color: P.onSurface, flexShrink: 1 },
+
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  svcCard: {
+    width: '47.6%',
+    flexGrow: 1,
+    backgroundColor: P.surfaceLowest,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
+    borderRadius: 16,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+    gap: 10
+  },
+  svcIcon: {
+    width: 40,
+    height: 40,
+    borderBottomRightRadius: 16,
+    backgroundColor: P.primary95,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  svcName: { fontSize: 14, fontWeight: '600', color: P.onSurface, lineHeight: 19 },
+  svcSub: { fontSize: 12, color: P.onSurfaceVariant, lineHeight: 16 },
+  svcFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, paddingTop: 6 },
+  svcPrice: { fontFamily: mono, fontSize: 12, fontWeight: '600', color: P.onSurface, flexShrink: 1 },
+
+  vehList: {
+    backgroundColor: P.surfaceLowest,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
+    borderRadius: 16,
+    overflow: 'hidden'
+  },
+  vehRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12
+  },
+  vehIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: P.surfaceLow,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  vehName: { fontSize: 14, fontWeight: '600', color: P.onSurface },
+  vehSub: { fontSize: 12, color: P.onSurfaceVariant },
+  plate: {
+    backgroundColor: P.surfaceLow,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5
+  },
+  plateText: { fontFamily: mono, fontSize: 12, fontWeight: '600', color: P.onSurface, letterSpacing: 0.4 },
+  vehEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: P.surfaceLowest,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
+    borderRadius: 16,
+    padding: 16
+  },
+  vehEmptyText: { flex: 1, fontSize: 13, color: P.onSurfaceVariant, lineHeight: 18 }
 });

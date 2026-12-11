@@ -1,5 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { Linking, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  Linking,
+  Pressable,
+  RefreshControl,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -8,20 +17,13 @@ import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { fmtDate, fmtRp } from '../lib/format';
 import type { Branch, ProfileResponse, Vehicle } from '../lib/types';
-import { Alert, Button, Card, ErrorBox, Field, KeyboardScreen, Loading } from '../components/ui';
+import { Alert, Button, Field, KeyboardScreen, ErrorBox, Loading } from '../components/ui';
+import { AppHeader } from '../components/AppHeader';
 import { useAuth } from '../auth';
-import { C } from '../theme';
+import { mono, P } from '../theme';
 import type { AppStackParams } from '../navigation';
 
 type Nav = NativeStackNavigationProp<AppStackParams>;
-type TabId = 'kendaraan' | 'akun' | 'bantuan';
-
-/** Bagian-bagian halaman, mengikuti SECTIONS di /settings web (tanpa "Tampilan"). */
-const SECTIONS: Array<{ id: TabId; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
-  { id: 'kendaraan', label: 'Kendaraan', icon: 'car-sport' },
-  { id: 'akun', label: 'Akun & Profil', icon: 'person' },
-  { id: 'bantuan', label: 'Bantuan', icon: 'help-circle' }
-];
 
 /** Pertanyaan umum, disalin dari HELP_FAQS di /settings web. */
 const HELP_FAQS = [
@@ -62,16 +64,16 @@ function waNumber(phone: string): string | null {
 export default function AccountScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
-  const safeTop = Math.max(20, insets.top + 14);
-  const safeSide = Math.max(18, insets.left + 14, insets.right + 14);
+  const safeTop = Math.max(14, insets.top + 8);
+  const pad = 16;
   const { keluar } = useAuth();
-  const [tab, setTab] = useState<TabId>('akun');
 
   const [data, setData] = useState<ProfileResponse | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(false);
+  const [bantuan, setBantuan] = useState(false);
 
   const muat = useCallback(async () => {
     try {
@@ -93,6 +95,9 @@ export default function AccountScreen() {
   useFocusEffect(
     useCallback(() => {
       muat();
+      // Header halaman ini biru gelap, sama seperti beranda.
+      StatusBar.setBarStyle('light-content');
+      return () => StatusBar.setBarStyle('dark-content');
     }, [muat])
   );
 
@@ -104,101 +109,138 @@ export default function AccountScreen() {
 
   if (!data && error) {
     return (
-      <View style={[s.pad, { paddingTop: safeTop, paddingHorizontal: safeSide }]}>
+      <View style={{ flex: 1, backgroundColor: P.surface, paddingTop: safeTop + 12, paddingHorizontal: pad }}>
         <ErrorBox message={error} onRetry={muat} />
       </View>
     );
   }
   if (!data) return <Loading text="Memuat pengaturan…" />;
 
+  const { profile, stats } = data;
+  const inisial = profile.full_name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+
   return (
     <KeyboardScreen
       hasHeader={false}
-      contentStyle={{ paddingTop: safeTop, paddingHorizontal: safeSide, gap: 16 }}
-      refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={C.blue} />}
+      contentStyle={{ paddingTop: 0, paddingHorizontal: 0, gap: 0 }}
+      refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={P.primary} />}
     >
-      <Text style={s.h1}>Pengaturan</Text>
+      <AppHeader
+        judul="Pengaturan"
+        onChat={() => navigation.navigate('ChatAdmin')}
+        onNotif={() => navigation.navigate('Notifikasi')}
+        paddingBottom={48}
+      />
 
-      {/* Pemilih bagian — di web ini daftar menu di sisi kiri */}
-      <View style={s.tabs}>
-        {SECTIONS.map((sec) => {
-          const on = sec.id === tab;
-          return (
-            <Pressable key={sec.id} onPress={() => setTab(sec.id)} style={[s.tab, on && s.tabOn]}>
-              <Ionicons name={sec.icon} size={16} color={on ? '#fff' : C.sub} />
-              <Text style={[s.tabText, on && { color: '#fff' }]}>{sec.label}</Text>
-            </Pressable>
-          );
-        })}
+      {/* Kartu profil mengambang + ringkasan */}
+      <View style={{ paddingHorizontal: pad, marginTop: -32, zIndex: 2 }}>
+        <View style={s.kartu}>
+          <View style={s.identitas}>
+            <View style={s.avatar}>
+              <Text style={s.avatarText}>{inisial}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={s.nama} numberOfLines={1}>
+                  {profile.full_name}
+                </Text>
+                <View style={s.chip}>
+                  <Text style={s.chipText}>Member</Text>
+                </View>
+              </View>
+              <Text style={s.sub} numberOfLines={1}>
+                {profile.email}
+              </Text>
+            </View>
+          </View>
+
+          <View style={s.ringkasRow}>
+            <View style={s.ringkasSel}>
+              <Text style={s.sub}>Total booking</Text>
+              <Text style={s.ringkasNilai}>{stats.total_bookings}</Text>
+            </View>
+            <View style={s.ringkasGaris} />
+            <View style={s.ringkasSel}>
+              <Text style={s.sub}>Total belanja</Text>
+              <Text style={s.ringkasNilai} numberOfLines={1}>
+                {fmtRp(stats.total_spent)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={s.ringkasBawah}>
+            <Text style={s.sub}>Servis terakhir</Text>
+            <Text style={s.ringkasTgl}>
+              {stats.last_service_date ? fmtDate(stats.last_service_date) : 'Belum pernah'}
+            </Text>
+          </View>
+        </View>
       </View>
 
-      {tab === 'kendaraan' && (
-        <KendaraanSection vehicles={vehicles} onTambah={() => navigation.navigate('AddVehicle')} />
-      )}
-      {tab === 'akun' && <AkunSection data={data} onTersimpan={muat} onKeluar={keluar} />}
-      {tab === 'bantuan' && (
-        <BantuanSection
-          branches={branches}
-          onBooking={() => navigation.navigate('NewBooking')}
-          onChat={() => navigation.navigate('ChatAdmin')}
-        />
-      )}
+      <View style={{ paddingHorizontal: pad, paddingTop: 16, paddingBottom: 24, gap: 16 }}>
+        <DataDiri profile={profile} onTersimpan={muat} />
 
-      <View style={{ height: 16 }} />
+        {/* Setting dan lainnya */}
+        <View style={s.kartu}>
+          <View style={s.kartuHead}>
+            <Text style={s.h2}>Setting dan lainnya</Text>
+          </View>
+
+          <MenuBaris
+            ikon="car-sport"
+            judul="Kendaraan saya"
+            sub={
+              vehicles.length === 0
+                ? 'Belum ada kendaraan terdaftar'
+                : `${vehicles.length} kendaraan · ${vehicles[0].plate_number}`
+            }
+            onPress={() => navigation.navigate('Vehicles')}
+          />
+          <MenuBaris
+            ikon="time"
+            judul="Riwayat"
+            sub={`${stats.total_bookings} transaksi & nota servis`}
+            onPress={() => navigation.navigate('Tabs', { screen: 'Riwayat' })}
+          />
+          <MenuBaris
+            ikon="help-circle"
+            judul="Pusat Bantuan & FAQ"
+            sub="Info booking, estimasi & garansi"
+            terbuka={bantuan}
+            onPress={() => setBantuan((v) => !v)}
+          />
+          <MenuBaris
+            ikon="headset"
+            judul="Hubungi Bengkel"
+            sub="Chat CS · 08.00 – 17.00 WIB"
+            onPress={() => navigation.navigate('ChatAdmin')}
+          />
+        </View>
+
+        {bantuan ? <Bantuan branches={branches} /> : null}
+
+        <Pressable onPress={keluar} style={s.keluar}>
+          <Ionicons name="log-out-outline" size={18} color={P.onErrorContainer} />
+          <Text style={s.keluarText}>Keluar dari akun</Text>
+        </Pressable>
+      </View>
     </KeyboardScreen>
   );
 }
 
-function KendaraanSection({ vehicles, onTambah }: { vehicles: Vehicle[]; onTambah: () => void }) {
-  return (
-    <View style={{ gap: 12 }}>
-      <Card style={{ gap: 6 }}>
-        <Text style={s.h2}>Kendaraan saya</Text>
-        <Text style={s.sub}>Kendaraan yang tersimpan bisa langsung dipilih saat membuat booking.</Text>
-      </Card>
-
-      {vehicles.length === 0 ? (
-        <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
-          <Ionicons name="car-outline" size={32} color={C.muted} />
-          <Text style={s.h2}>Belum ada kendaraan terdaftar</Text>
-          <Button label="Tambah kendaraan pertama" onPress={onTambah} />
-        </Card>
-      ) : (
-        vehicles.map((v) => (
-          <Card key={v.id} style={{ gap: 4 }}>
-            <View style={s.rowBetween}>
-              <Text style={s.kendaraanNama}>
-                {v.brand} {v.model}
-              </Text>
-              <View style={s.plate}>
-                <Text style={s.plateText}>{v.plate_number}</Text>
-              </View>
-            </View>
-            <Text style={s.sub}>
-              {v.vehicle_type} · {v.year} · {v.last_odometer_km.toLocaleString('id-ID')} km
-            </Text>
-            <Text style={s.sub}>
-              Servis terakhir: {v.last_service_date ? fmtDate(v.last_service_date) : 'belum ada'}
-            </Text>
-          </Card>
-        ))
-      )}
-
-      {vehicles.length > 0 && <Button label="+ Tambah kendaraan" variant="outline" onPress={onTambah} />}
-    </View>
-  );
-}
-
-function AkunSection({
-  data,
-  onTersimpan,
-  onKeluar
+/** Kartu "Data diri & keamanan": baris data, form ubah profil, dan ganti password. */
+function DataDiri({
+  profile,
+  onTersimpan
 }: {
-  data: ProfileResponse;
+  profile: ProfileResponse['profile'];
   onTersimpan: () => Promise<void>;
-  onKeluar: () => Promise<void>;
 }) {
-  const { profile, stats } = data;
   const [ubahProfil, setUbahProfil] = useState(false);
   const [form, setForm] = useState({ full_name: profile.full_name, phone: profile.phone });
   const [pesanProfil, setPesanProfil] = useState<string | null>(null);
@@ -209,13 +251,6 @@ function AkunSection({
   const [pesanPw, setPesanPw] = useState<string | null>(null);
   const [pwOk, setPwOk] = useState<string | null>(null);
   const [simpanPw, setSimpanPw] = useState(false);
-
-  const inisial = profile.full_name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase();
 
   async function simpanProfil() {
     setPesanProfil(null);
@@ -252,235 +287,357 @@ function AkunSection({
   }
 
   return (
-    <View style={{ gap: 14 }}>
-      <Card style={{ alignItems: 'center', gap: 6 }}>
-        <View style={s.avatar}>
-          <Text style={s.avatarText}>{inisial}</Text>
-        </View>
-        <Text style={s.nama}>{profile.full_name}</Text>
-        <Text style={s.sub}>{profile.email}</Text>
-      </Card>
-
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Stat label="Total booking" value={String(stats.total_bookings)} />
-        <Stat label="Total belanja" value={fmtRp(stats.total_spent)} />
+    <View style={s.kartu}>
+      <View style={[s.kartuHead, s.rowBetween]}>
+        <Text style={s.h2}>Data diri & keamanan</Text>
+        <Pressable
+          onPress={() => {
+            setUbahProfil((v) => !v);
+            setPesanProfil(null);
+          }}
+          hitSlop={8}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+        >
+          <Ionicons name={ubahProfil ? 'close' : 'create-outline'} size={15} color={P.primary} />
+          <Text style={s.tautan}>{ubahProfil ? 'Batal' : 'Ubah'}</Text>
+        </Pressable>
       </View>
-      <Card style={{ gap: 2 }}>
-        <Text style={s.sub}>Servis terakhir</Text>
-        <Text style={s.statNilai}>
-          {stats.last_service_date ? fmtDate(stats.last_service_date) : 'Belum pernah servis'}
-        </Text>
-      </Card>
 
-      {/* Data diri */}
-      <Card style={{ gap: 12 }}>
-        <View style={s.rowBetween}>
-          <Text style={s.h2}>Data diri</Text>
-          <Pressable onPress={() => { setUbahProfil((v) => !v); setPesanProfil(null); }} hitSlop={8}>
-            <Text style={s.tautan}>{ubahProfil ? 'Batal' : 'Ubah'}</Text>
-          </Pressable>
+      {ubahProfil ? (
+        <View style={{ padding: 16, gap: 14 }}>
+          {pesanProfil ? <Alert message={pesanProfil} /> : null}
+          <Field
+            label="Nama lengkap"
+            value={form.full_name}
+            onChangeText={(v) => setForm((f) => ({ ...f, full_name: v }))}
+          />
+          <Field
+            label="No. HP (WhatsApp)"
+            value={form.phone}
+            onChangeText={(v) => setForm((f) => ({ ...f, phone: v }))}
+            keyboardType="phone-pad"
+          />
+          <Button label={simpan ? 'Menyimpan…' : 'Simpan perubahan'} onPress={simpanProfil} loading={simpan} />
         </View>
+      ) : (
+        <>
+          <DataBaris ikon="person-outline" label="Nama" nilai={profile.full_name} />
+          <DataBaris ikon="call-outline" label="No. HP" nilai={profile.phone || 'Belum diisi'} angka />
+          <DataBaris ikon="mail-outline" label="Email" nilai={profile.email} />
+        </>
+      )}
 
-        {!ubahProfil ? (
-          <View style={{ gap: 10 }}>
-            <Baris label="Nama" nilai={profile.full_name} />
-            <Baris label="No. HP" nilai={profile.phone || 'Belum diisi'} />
-            <Baris label="Email" nilai={profile.email} />
+      {/* Password selalu di baris terakhir, ikut pola mockup */}
+      <View style={[s.baris, s.barisAtas]}>
+        <View style={s.barisKiri}>
+          <View style={s.barisIkon}>
+            <Ionicons name="lock-closed-outline" size={17} color={P.primary} />
           </View>
-        ) : (
-          <View style={{ gap: 14 }}>
-            {pesanProfil ? <Alert message={pesanProfil} /> : null}
-            <Field
-              label="Nama lengkap"
-              value={form.full_name}
-              onChangeText={(v) => setForm((f) => ({ ...f, full_name: v }))}
-            />
-            <Field
-              label="No. HP (WhatsApp)"
-              value={form.phone}
-              onChangeText={(v) => setForm((f) => ({ ...f, phone: v }))}
-              keyboardType="phone-pad"
-            />
-            <Button label={simpan ? 'Menyimpan…' : 'Simpan perubahan'} onPress={simpanProfil} loading={simpan} />
-          </View>
-        )}
-      </Card>
-
-      {/* Password */}
-      <Card style={{ gap: 12 }}>
-        <View style={s.rowBetween}>
-          <Text style={s.h2}>Password</Text>
-          <Pressable onPress={() => { setUbahPw((v) => !v); setPesanPw(null); setPwOk(null); }} hitSlop={8}>
-            <Text style={s.tautan}>{ubahPw ? 'Batal' : 'Ubah'}</Text>
-          </Pressable>
+          <Text style={s.barisLabel}>Password</Text>
         </View>
-        {pwOk ? <Text style={s.ok}>{pwOk}</Text> : null}
-        {ubahPw && (
-          <View style={{ gap: 14 }}>
-            {pesanPw ? <Alert message={pesanPw} /> : null}
-            <Field
-              label="Password baru"
-              value={pw.baru}
-              onChangeText={(v) => setPw((p) => ({ ...p, baru: v }))}
-              passwordToggle
-              autoCapitalize="none"
-              hint="Minimal 6 karakter."
-            />
-            <Field
-              label="Ulangi password baru"
-              value={pw.ulang}
-              onChangeText={(v) => setPw((p) => ({ ...p, ulang: v }))}
-              passwordToggle
-              autoCapitalize="none"
-            />
-            <Button label={simpanPw ? 'Menyimpan…' : 'Simpan password'} onPress={gantiPassword} loading={simpanPw} />
-          </View>
-        )}
-      </Card>
+        <Pressable
+          onPress={() => {
+            setUbahPw((v) => !v);
+            setPesanPw(null);
+            setPwOk(null);
+          }}
+          style={s.chipTombol}
+        >
+          <Text style={s.chipTombolText}>{ubahPw ? 'Batal' : 'Ubah'}</Text>
+        </Pressable>
+      </View>
 
-      <Button label="Keluar dari akun" variant="danger" onPress={onKeluar} />
+      {pwOk ? <Text style={s.ok}>{pwOk}</Text> : null}
+
+      {ubahPw ? (
+        <View style={{ padding: 16, paddingTop: 0, gap: 14 }}>
+          {pesanPw ? <Alert message={pesanPw} /> : null}
+          <Field
+            label="Password baru"
+            value={pw.baru}
+            onChangeText={(v) => setPw((p) => ({ ...p, baru: v }))}
+            passwordToggle
+            autoCapitalize="none"
+            hint="Minimal 6 karakter."
+          />
+          <Field
+            label="Ulangi password baru"
+            value={pw.ulang}
+            onChangeText={(v) => setPw((p) => ({ ...p, ulang: v }))}
+            passwordToggle
+            autoCapitalize="none"
+          />
+          <Button label={simpanPw ? 'Menyimpan…' : 'Simpan password'} onPress={gantiPassword} loading={simpanPw} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
-function BantuanSection({
-  branches,
-  onBooking,
-  onChat
-}: {
-  branches: Branch[];
-  onBooking: () => void;
-  onChat: () => void;
-}) {
+function Bantuan({ branches }: { branches: Branch[] }) {
   const [buka, setBuka] = useState<string | null>(HELP_FAQS[0]?.id ?? null);
 
   return (
-    <View style={{ gap: 14 }}>
-      <Card style={{ gap: 12 }}>
-        <View style={{ gap: 4 }}>
-          <Text style={s.h2}>Butuh bantuan?</Text>
-          <Text style={s.sub}>
-            Hubungi tim ServiceGo untuk tanya status booking, pembayaran, atau kendala lainnya.
-          </Text>
+    <View style={{ gap: 12 }}>
+      <View style={s.kartu}>
+        <View style={s.kartuHead}>
+          <Text style={s.h2}>Pertanyaan umum</Text>
         </View>
-        <Button label="Chat langsung dengan Admin" onPress={onChat} />
-        <Button label="Buat booking servis" variant="outline" onPress={onBooking} />
-      </Card>
-
-      {/* Pertanyaan umum */}
-      <View style={{ gap: 10 }}>
-        <Text style={s.h2}>Pertanyaan umum</Text>
-        {HELP_FAQS.map((f) => {
+        {HELP_FAQS.map((f, i) => {
           const on = buka === f.id;
           return (
-            <Pressable key={f.id} onPress={() => setBuka(on ? null : f.id)}>
-              <Card style={{ gap: 8 }}>
-                <View style={s.rowBetween}>
-                  <Text style={s.faqTanya}>{f.question}</Text>
-                  <Ionicons name={on ? 'chevron-up' : 'chevron-down'} size={18} color={C.sub} />
-                </View>
-                {on && <Text style={s.faqJawab}>{f.answer}</Text>}
-              </Card>
+            <Pressable
+              key={f.id}
+              onPress={() => setBuka(on ? null : f.id)}
+              style={[s.faq, i > 0 && s.barisAtas]}
+            >
+              {/* Chevron disejajarkan ke baris pertama, bukan ke tengah blok */}
+              <View style={s.faqHead}>
+                <Text style={s.faqTanya}>{f.question}</Text>
+                <Ionicons
+                  name={on ? 'chevron-up' : 'chevron-down'}
+                  size={18}
+                  color={P.onSurfaceVariant}
+                  style={{ marginTop: 1 }}
+                />
+              </View>
+              {on ? <Text style={s.faqJawab}>{f.answer}</Text> : null}
             </Pressable>
           );
         })}
       </View>
 
-      {/* Kontak cabang */}
-      {branches.length > 0 && (
-        <View style={{ gap: 10 }}>
-          <Text style={s.h2}>Kontak cabang</Text>
-          {branches.map((b) => {
+      {branches.length > 0 ? (
+        <View style={s.kartu}>
+          <View style={s.kartuHead}>
+            <Text style={s.h2}>Kontak cabang</Text>
+          </View>
+          {branches.map((b, i) => {
             const wa = waNumber(b.phone);
             return (
-              <Card key={b.id} style={{ gap: 10 }}>
-                <Text style={s.kendaraanNama}>{b.name}</Text>
-                <Text style={s.sub}>📍 {b.address}</Text>
+              <View key={b.id} style={[{ padding: 16, gap: 10 }, i > 0 && s.barisAtas]}>
+                <Text style={s.cabangNama}>{b.name}</Text>
+                <Text style={s.sub}>{b.address}</Text>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <Pressable style={s.telp} onPress={() => Linking.openURL(`tel:${b.phone}`)}>
-                    <Ionicons name="call" size={14} color={C.ink} />
+                    <Ionicons name="call" size={14} color={P.onSurface} />
                     <Text style={s.telpText}>{b.phone}</Text>
                   </Pressable>
-                  {wa && (
+                  {wa ? (
                     <Pressable style={s.wa} onPress={() => Linking.openURL(`https://wa.me/${wa}`)}>
                       <Ionicons name="logo-whatsapp" size={14} color="#fff" />
-                      <Text style={s.waText}>Chat WhatsApp</Text>
+                      <Text style={s.waText}>WhatsApp</Text>
                     </Pressable>
-                  )}
+                  ) : null}
                 </View>
-              </Card>
+              </View>
             );
           })}
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
 
-function Baris({ label, nilai }: { label: string; nilai: string }) {
+function DataBaris({
+  ikon,
+  label,
+  nilai,
+  angka
+}: {
+  ikon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  nilai: string;
+  angka?: boolean;
+}) {
   return (
-    <View style={s.rowBetween}>
-      <Text style={s.sub}>{label}</Text>
-      <Text style={s.barisNilai} numberOfLines={1}>
+    <View style={[s.baris, s.barisAtas]}>
+      <View style={s.barisKiri}>
+        <View style={s.barisIkon}>
+          <Ionicons name={ikon} size={17} color={P.primary} />
+        </View>
+        <Text style={s.barisLabel}>{label}</Text>
+      </View>
+      <Text style={[s.barisNilai, angka && { fontFamily: mono, fontSize: 12 }]} numberOfLines={1}>
         {nilai}
       </Text>
     </View>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function MenuBaris({
+  ikon,
+  judul,
+  sub,
+  onPress,
+  terbuka
+}: {
+  ikon: keyof typeof Ionicons.glyphMap;
+  judul: string;
+  sub: string;
+  onPress: () => void;
+  terbuka?: boolean;
+}) {
   return (
-    <View style={s.stat}>
-      <Text style={s.sub}>{label}</Text>
-      <Text style={s.statNilai}>{value}</Text>
-    </View>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [s.menu, s.barisAtas, pressed && { backgroundColor: P.surfaceLow }]}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
+        <View style={s.menuIkon}>
+          <Ionicons name={ikon} size={18} color={P.primary} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.menuJudul} numberOfLines={1}>
+            {judul}
+          </Text>
+          <Text style={s.sub} numberOfLines={1}>
+            {sub}
+          </Text>
+        </View>
+      </View>
+      <Ionicons
+        name={terbuka === undefined ? 'chevron-forward' : terbuka ? 'chevron-up' : 'chevron-down'}
+        size={18}
+        color={P.onSurfaceVariant}
+      />
+    </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  scroll: { padding: 16, gap: 16 },
-  pad: { padding: 16 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
-  h1: { fontSize: 26, fontWeight: '800', color: C.ink, letterSpacing: -0.4 },
-  h2: { fontSize: 17, fontWeight: '700', color: C.ink, flexShrink: 1 },
-  sub: { fontSize: 13, color: C.sub, lineHeight: 19, flexShrink: 1 },
-  tautan: { fontSize: 14, fontWeight: '700', color: C.blue },
-  ok: { fontSize: 13, color: C.success, fontWeight: '600' },
+  kartu: {
+    backgroundColor: P.surfaceLowest,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
+    borderRadius: 16,
+    overflow: 'hidden'
+  },
+  kartuHead: { paddingHorizontal: 16, paddingVertical: 12 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  h2: { fontSize: 16, fontWeight: '600', color: P.onSurface, flexShrink: 1 },
+  sub: { fontSize: 12, color: P.onSurfaceVariant, lineHeight: 17, flexShrink: 1 },
+  tautan: { fontSize: 12, fontWeight: '600', color: P.primary },
+  ok: { fontSize: 12, color: '#15803D', fontWeight: '600', paddingHorizontal: 16, paddingBottom: 12 },
 
-  tabs: { flexDirection: 'row', gap: 8 },
-  tab: {
-    flex: 1,
+  identitas: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: P.secondary95,
+    borderWidth: 1,
+    borderColor: P.secondary90,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  avatarText: { fontSize: 15, fontWeight: '600', color: P.secondary },
+  nama: { fontSize: 16, fontWeight: '600', color: P.onSurface, flexShrink: 1 },
+  chip: { backgroundColor: P.primary95, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  chipText: { fontSize: 11, fontWeight: '600', color: P.primary, letterSpacing: 0.3 },
+
+  ringkasRow: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: P.outlineVariant,
+    backgroundColor: P.surfaceLow
+  },
+  ringkasSel: { flex: 1, paddingHorizontal: 16, paddingVertical: 10, gap: 2 },
+  ringkasGaris: { width: 1, backgroundColor: P.outlineVariant },
+  ringkasNilai: { fontSize: 14, fontWeight: '600', color: P.onSurface },
+  ringkasBawah: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderTopColor: P.outlineVariant,
+    backgroundColor: P.surfaceLow
+  },
+  ringkasTgl: { fontSize: 12, fontWeight: '600', color: P.onSurface },
+
+  baris: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12
+  },
+  barisAtas: { borderTopWidth: 1, borderTopColor: P.outlineVariant },
+  barisKiri: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 },
+  barisIkon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: P.primary95,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  barisLabel: { fontSize: 14, color: P.onSurfaceVariant },
+  barisNilai: { flex: 1, fontSize: 14, fontWeight: '600', color: P.onSurface, textAlign: 'right' },
+  chipTombol: { backgroundColor: P.primary95, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
+  chipTombolText: { fontSize: 12, fontWeight: '600', color: P.primary },
+
+  menu: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 13
+  },
+  menuIkon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: P.primary95,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  menuJudul: { fontSize: 14, fontWeight: '600', color: P.onSurface },
+
+  faq: { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  faqHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  faqTanya: { flex: 1, fontSize: 14, fontWeight: '600', color: P.onSurface, lineHeight: 20 },
+  // textAlign justify: tepi kanan tiap baris rata, tidak bergerigi.
+  faqJawab: { fontSize: 13, color: P.onSurfaceVariant, lineHeight: 20, textAlign: 'justify' },
+
+  cabangNama: { fontSize: 14, fontWeight: '600', color: P.onSurface },
+  telp: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
+    paddingHorizontal: 12
+  },
+  telpText: { fontSize: 12, fontWeight: '600', color: P.onSurface },
+  wa: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 38,
+    borderRadius: 10,
+    backgroundColor: '#059669',
+    paddingHorizontal: 12
+  },
+  waText: { fontSize: 12, fontWeight: '600', color: '#fff' },
+
+  keluar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minHeight: 42,
-    borderRadius: 12,
+    gap: 8,
+    minHeight: 48,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.card,
-    paddingHorizontal: 8
+    borderColor: 'rgba(186,26,26,0.2)',
+    backgroundColor: P.errorContainer
   },
-  tabOn: { backgroundColor: C.ink, borderColor: C.ink },
-  tabText: { fontSize: 12, fontWeight: '700', color: C.sub },
-
-  avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#FFEDD5', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 24, fontWeight: '800', color: '#C2410C' },
-  nama: { fontSize: 20, fontWeight: '800', color: C.ink },
-  barisNilai: { flex: 1, fontSize: 14, fontWeight: '600', color: C.ink, textAlign: 'right' },
-
-  stat: { flex: 1, borderRadius: 16, borderWidth: 1, borderColor: C.border, backgroundColor: C.card, padding: 16, gap: 2 },
-  statNilai: { fontSize: 18, fontWeight: '800', color: C.ink },
-
-  kendaraanNama: { fontSize: 16, fontWeight: '700', color: C.ink, flex: 1 },
-  plate: { backgroundColor: '#111827', borderRadius: 7, paddingHorizontal: 8, paddingVertical: 3 },
-  plateText: { color: '#fff', fontWeight: '700', fontSize: 12, letterSpacing: 1 },
-
-  faqTanya: { flex: 1, fontSize: 15, fontWeight: '600', color: C.ink, lineHeight: 21 },
-  faqJawab: { fontSize: 14, color: C.sub, lineHeight: 21 },
-
-  telp: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderRadius: 10, borderWidth: 1, borderColor: '#CBD5E1', paddingHorizontal: 12 },
-  telpText: { fontSize: 13, fontWeight: '600', color: C.ink },
-  wa: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderRadius: 10, backgroundColor: '#059669', paddingHorizontal: 12 },
-  waText: { fontSize: 13, fontWeight: '700', color: '#fff' }
+  keluarText: { fontSize: 14, fontWeight: '600', color: P.onErrorContainer }
 });

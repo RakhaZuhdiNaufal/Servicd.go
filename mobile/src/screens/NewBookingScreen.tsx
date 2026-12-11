@@ -42,7 +42,7 @@ const STEPS = [
   { no: 5, title: 'Konfirmasi', sub: 'Tambahkan keluhan atau kode promo lalu kirim booking.' }
 ] as const;
 
-export default function NewBookingScreen({ navigation }: Props) {
+export default function NewBookingScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const safeSide = Math.max(16, insets.left + 12, insets.right + 12);
   const safeBottom = Math.max(16, insets.bottom + 10);
@@ -54,7 +54,8 @@ export default function NewBookingScreen({ navigation }: Props) {
   const [muatError, setMuatError] = useState<string | null>(null);
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
-  const [serviceIds, setServiceIds] = useState<string[]>([]);
+  // Layanan yang sudah dicentang di halaman Harga layanan ikut terbawa ke sini.
+  const [serviceIds, setServiceIds] = useState<string[]>(route.params?.services ?? []);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [tanggal, setTanggal] = useState(HARI[0]);
   const [slot, setSlot] = useState<Slot | null>(null);

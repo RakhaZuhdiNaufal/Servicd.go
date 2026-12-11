@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -8,7 +8,8 @@ import { api } from '../lib/api';
 import { fmtDate, fmtTime } from '../lib/format';
 import type { NotificationResponse, Notifikasi } from '../lib/types';
 import { Empty, ErrorBox, Loading } from '../components/ui';
-import { C } from '../theme';
+import { AppHeader } from '../components/AppHeader';
+import { P } from '../theme';
 import type { AppStackParams } from '../navigation';
 
 type Nav = NativeStackNavigationProp<AppStackParams>;
@@ -23,9 +24,9 @@ function notifMeta(n: Notifikasi): { icon: keyof typeof Ionicons.glyphMap; bg: s
     return { icon: 'alert-circle', bg: '#FEE2E2', color: '#DC2626' };
   }
   if (txt.includes('selesai') || txt.includes('siap')) {
-    return { icon: 'checkmark-circle', bg: '#DBEAFE', color: C.blue };
+    return { icon: 'checkmark-circle', bg: P.primary95, color: P.primary };
   }
-  return { icon: 'notifications', bg: '#FFEDD5', color: '#C2410C' };
+  return { icon: 'notifications', bg: P.secondary95, color: P.secondary };
 }
 
 /**
@@ -58,6 +59,8 @@ export default function NotificationsScreen() {
   useFocusEffect(
     useCallback(() => {
       muat();
+      StatusBar.setBarStyle('light-content');
+      return () => StatusBar.setBarStyle('dark-content');
     }, [muat])
   );
 
@@ -92,7 +95,7 @@ export default function NotificationsScreen() {
 
   if (!data && error) {
     return (
-      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: safeTop, paddingHorizontal: safeSide }}>
+      <View style={{ flex: 1, backgroundColor: P.surface, paddingTop: safeTop, paddingHorizontal: safeSide }}>
         <ErrorBox message={error} onRetry={muat} />
       </View>
     );
@@ -100,46 +103,36 @@ export default function NotificationsScreen() {
   if (!data) return <Loading text="Memuat kotak masuk…" />;
 
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
-      {/* Sticky Mobile Header */}
-      <View style={[s.header, { paddingTop: safeTop, paddingHorizontal: safeSide }]}>
-        <View style={s.headerTop}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.h1}>Kotak Masuk</Text>
-            <Text style={s.sub}>
-              {data.unread_count > 0 ? `${data.unread_count} pesan belum dibaca` : 'Semua pesan sudah dibaca'}
-            </Text>
-          </View>
+    <View style={{ flex: 1, backgroundColor: P.surface }}>
+      <AppHeader
+        judul="Kotak Masuk"
+        onBack={() => navigation.goBack()}
+        onChat={() => navigation.navigate('ChatAdmin')}
+      />
 
-          {data.unread_count > 0 ? (
-            <Pressable
-              onPress={tandaiSemua}
-              disabled={menandai}
-              style={({ pressed }) => [s.markBtn, pressed && { opacity: 0.8 }, menandai && { opacity: 0.5 }]}
-            >
-              <Ionicons name="checkmark-done" size={16} color={C.blue} />
-              <Text style={s.markText}>{menandai ? 'Proses…' : 'Tandai dibaca'}</Text>
-            </Pressable>
-          ) : null}
-        </View>
+      {/* Filter + tandai dibaca */}
+      <View style={[s.bar, { paddingHorizontal: safeSide }]}>
+        <Pressable onPress={() => setFilter('semua')} style={[s.chip, filter === 'semua' && s.chipOn]}>
+          <Text style={[s.chipText, filter === 'semua' && s.chipTextOn]}>
+            Semua ({data.notifications.length})
+          </Text>
+        </Pressable>
+        <Pressable onPress={() => setFilter('belum')} style={[s.chip, filter === 'belum' && s.chipOn]}>
+          <Text style={[s.chipText, filter === 'belum' && s.chipTextOn]}>
+            Belum dibaca ({data.unread_count})
+          </Text>
+        </Pressable>
 
-        {/* Filter Chips */}
-        <View style={s.chipsRow}>
-          <Pressable onPress={() => setFilter('semua')} style={[s.chip, filter === 'semua' && s.chipOn]}>
-            <Text style={[s.chipText, filter === 'semua' && s.chipTextOn]}>
-              Semua ({data.notifications.length})
-            </Text>
+        {data.unread_count > 0 ? (
+          <Pressable
+            onPress={tandaiSemua}
+            disabled={menandai}
+            style={({ pressed }) => [s.markBtn, pressed && { opacity: 0.8 }, menandai && { opacity: 0.5 }]}
+          >
+            <Ionicons name="checkmark-done" size={15} color={P.primary} />
+            <Text style={s.markText}>{menandai ? 'Proses…' : 'Tandai dibaca'}</Text>
           </Pressable>
-          <Pressable onPress={() => setFilter('belum')} style={[s.chip, filter === 'belum' && s.chipOn]}>
-            <Text style={[s.chipText, filter === 'belum' && s.chipTextOn]}>
-              Belum dibaca ({data.unread_count})
-            </Text>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate('ChatAdmin')} style={s.chatChip}>
-            <Ionicons name="chatbubbles-outline" size={14} color={C.blue} />
-            <Text style={s.chatChipText}>Chat Admin</Text>
-          </Pressable>
-        </View>
+        ) : null}
       </View>
 
       <FlatList
@@ -150,7 +143,7 @@ export default function NotificationsScreen() {
           { paddingHorizontal: safeSide, paddingBottom: Math.max(24, insets.bottom + 14) }
         ]}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={C.blue} />}
+        refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={P.primary} />}
         ListEmptyComponent={
           <Empty
             title={filter === 'belum' ? 'Tidak ada yang belum dibaca' : 'Kotak masuk masih kosong'}
@@ -173,7 +166,7 @@ export default function NotificationsScreen() {
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <View style={s.titleRow}>
-                  <Text style={[s.title, !item.is_read && { fontWeight: '800' }]} numberOfLines={1}>
+                  <Text style={[s.title, !item.is_read && { fontWeight: '700' }]} numberOfLines={1}>
                     {item.title}
                   </Text>
                   {!item.is_read ? <View style={s.dot} /> : null}
@@ -194,76 +187,53 @@ export default function NotificationsScreen() {
 }
 
 const s = StyleSheet.create({
-  header: {
-    backgroundColor: C.card,
-    borderBottomWidth: 1,
-    borderBottomColor: C.border,
-    paddingBottom: 12,
-    gap: 12
-  },
-  headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  h1: { fontSize: 22, fontWeight: '800', color: C.ink, letterSpacing: -0.3 },
-  sub: { fontSize: 12, color: C.sub, marginTop: 2 },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 14, flexWrap: 'wrap' },
   markBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: C.badgeBg,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7
-  },
-  markText: { fontSize: 12, fontWeight: '700', color: C.blue },
-
-  chipsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  chip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.bg,
-    paddingHorizontal: 12,
-    paddingVertical: 6
-  },
-  chipOn: { backgroundColor: C.ink, borderColor: C.ink },
-  chipText: { fontSize: 12, fontWeight: '600', color: C.sub },
-  chipTextOn: { color: '#fff' },
-  chatChip: {
     marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    backgroundColor: P.primary95,
     borderRadius: 999,
-    backgroundColor: C.badgeBg,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 7
+  },
+  markText: { fontSize: 12, fontWeight: '600', color: P.primary },
+
+  chip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
+    backgroundColor: P.surfaceLowest,
+    paddingHorizontal: 12,
     paddingVertical: 6
   },
-  chatChipText: { fontSize: 12, fontWeight: '700', color: C.blue },
+  chipOn: { backgroundColor: P.primary, borderColor: P.primary },
+  chipText: { fontSize: 12, fontWeight: '600', color: P.onSurfaceVariant },
+  chipTextOn: { color: '#fff' },
 
   list: { paddingTop: 12, gap: 8, flexGrow: 1 },
   rowCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    backgroundColor: C.card,
+    backgroundColor: P.surfaceLowest,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: P.outlineVariant,
     padding: 14
   },
-  rowUnread: {
-    backgroundColor: '#F8FAFF',
-    borderColor: '#BFDBFE'
-  },
+  rowUnread: { backgroundColor: P.primary95, borderColor: P.primary90 },
   iconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center'
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { flex: 1, fontSize: 14, fontWeight: '700', color: C.ink },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.blue },
-  msg: { fontSize: 13, color: '#334155', lineHeight: 19 },
-  time: { fontSize: 11, color: C.muted, marginTop: 2 }
+  title: { flex: 1, fontSize: 14, fontWeight: '600', color: P.onSurface },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: P.primary },
+  msg: { fontSize: 13, color: P.onSurfaceVariant, lineHeight: 19 },
+  time: { fontSize: 11, color: P.onSurfaceVariant, marginTop: 2 }
 });

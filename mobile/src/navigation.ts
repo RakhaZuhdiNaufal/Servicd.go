@@ -9,7 +9,8 @@ export type AuthStackParams = {
 export type TabParams = {
   Beranda: undefined;
   Riwayat: undefined;
-  Notifikasi: undefined;
+  /** Bukan layar sungguhan: ketukannya dialihkan ke NewBooking. */
+  Booking: undefined;
   Akun: undefined;
 };
 
@@ -18,7 +19,10 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 export type AppStackParams = {
   Tabs: NavigatorScreenParams<TabParams> | undefined;
   BookingDetail: { id: string };
-  NewBooking: undefined;
+  /** services: id layanan yang sudah dipilih dari halaman Harga layanan. */
+  NewBooking: { services?: string[] } | undefined;
+  Notifikasi: undefined;
+  Vehicles: undefined;
   AddVehicle: undefined;
   Payment: { id: string; sisa: number };
   Services: undefined;
