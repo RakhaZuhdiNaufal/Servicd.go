@@ -5,14 +5,13 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
-import { CalendarDays, Check, ChevronLeft, Loader2, MapPin, Phone, Receipt, Star, UserRound } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronLeft, Loader2, MapPin, Phone, Receipt, Star, UserRound } from 'lucide-react';
 import { fetcher } from '@/lib/fetcher';
 import { supabase } from '@/lib/supabase-client';
 import { StatusBadge } from '@/components/status-badge';
 import { Plate } from '@/components/customer/plate';
 import { ErrorState, SkeletonBlock } from '@/components/customer/states';
 import { bookingCode, formatDate, formatTime, formatRp } from '@/lib/format';
-import { WorkshopFront } from '@/components/illustrations/workshop';
 import { btnSecondary } from '@/components/customer/ui';
 import { type Payment, sudahDibayar } from '@/components/customer/payment';
 import { Struk } from '@/components/customer/struk';
@@ -284,7 +283,8 @@ function PayPanel({ booking }: { booking: Booking }) {
   if (booking.status === 'dibatalkan' || outstanding <= 0) return null;
 
   return (
-    <Card title="Bayar via QRIS">
+    <section className="pt-6 first:pt-0">
+      <h3 className="mb-3 text-[17px] font-bold text-slate-900 dark:text-white">Bayar via QRIS</h3>
       <p className="text-sm text-slate-700 dark:text-slate-300">
         Sisa tagihan <span className="font-semibold">{formatRp(outstanding)}</span>. Bayar pakai QRIS (GoPay, OVO, DANA, m-banking, dll).
       </p>
@@ -309,7 +309,7 @@ function PayPanel({ booking }: { booking: Booking }) {
           {create.isPending ? 'Menyiapkan QR…' : `Bayar ${formatRp(outstanding)}`}
         </button>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -468,98 +468,187 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
         </section>
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          {/* Rincian servis & pembayaran disajikan sebagai struk, sumbernya sama dengan
-              halaman /struk supaya tidak ada dua versi tampilan yang bisa berbeda. */}
-          <Struk booking={booking} />
-
-          <PayPanel booking={booking} />
-
-          <div className="flex justify-center">
-            <Link href={`/bookings/${booking.id}/struk`} className={btnSecondary}>
-              <Receipt className="h-4 w-4" aria-hidden />
-              Buka struk untuk dicetak
-            </Link>
-          </div>
-
-          {booking.complaint_notes && (
-            <Card title="Keluhan yang kamu tulis">
-              <p className="text-sm text-slate-700 dark:text-slate-300">{booking.complaint_notes}</p>
-            </Card>
-          )}
-
-          {!cancelled && (
-            <Card title="Foto kondisi kendaraan">
-              {photos.length === 0 ? (
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Belum ada foto. Bengkel memotret kondisi kendaraan saat datang dan saat selesai, fotonya muncul di sini.
-                </p>
-              ) : (
-                <div className="space-y-5">
-                  {(['checkin', 'checkout'] as const).map((stage) => {
-                    const list = photos.filter((p) => p.stage === stage);
-                    if (list.length === 0) return null;
-                    return (
-                      <div key={stage} className="space-y-2">
-                        <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{PHOTO_STAGE[stage]}</h3>
-                        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                          {list.map((p) => (
-                            <li key={p.id}>
-                              <a
-                                href={p.photo_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="block overflow-hidden rounded-ctl border border-slate-200 transition-colors hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={p.photo_url}
-                                  alt={p.caption ?? PHOTO_STAGE[stage]}
-                                  loading="lazy"
-                                  className="aspect-[4/3] w-full bg-slate-100 object-cover dark:bg-slate-800"
-                                />
-                                {p.caption && (
-                                  <span className="block px-3 py-2 text-[13px] text-slate-700 dark:text-slate-300">
-                                    {p.caption}
-                                  </span>
-                                )}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    );
-                  })}
+      <div className="space-y-6">
+          {/* Satu card berisi semuanya: struk, detail servis, lokasi bengkel, dan mekanik.
+              Latar card dibuat slate-50 supaya tepi gerigi struk yang putih tetap terbaca. */}
+          <section className="scroll-mt-24 rounded-[20px] border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-900 sm:p-7">
+            <div>
+              <details className="group pt-6 first:pt-0">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                  <h3 className="text-[17px] font-bold text-slate-900 dark:text-white">Struk pembayaran</h3>
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 dark:text-blue-400">
+                    <Receipt className="h-4 w-4" aria-hidden />
+                    Lihat struk
+                    <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
+                  </span>
+                </summary>
+                <div className="mt-5">
+                  <Struk booking={booking} />
+                  <div className="mt-6 flex justify-center">
+                    <Link href={`/bookings/${booking.id}/struk`} className={btnSecondary}>
+                      <Receipt className="h-4 w-4" aria-hidden />
+                      Buka struk untuk dicetak
+                    </Link>
+                  </div>
                 </div>
-              )}
-            </Card>
-          )}
+              </details>
 
-          <Card title="Riwayat status">
-            {booking.status_history.length === 0 ? (
-              <p className="text-sm text-slate-600 dark:text-slate-400">Belum ada perubahan status.</p>
-            ) : (
-              <ol className="relative space-y-5 border-l-2 border-slate-200 pl-6 dark:border-slate-700">
-                {booking.status_history.map((h, i) => (
-                  <li key={i} className="relative">
-                    <span
-                      className={clsx(
-                        'absolute -left-[31px] top-1 h-3 w-3 rounded-full ring-4 ring-white dark:ring-slate-900',
-                        HISTORY_DOT[h.status]
-                      )}
-                      aria-hidden
-                    />
-                    <p className="font-semibold text-slate-900 dark:text-white">{HISTORY_LABEL[h.status]}</p>
-                    <p className="text-[13px] text-slate-600 dark:text-slate-400">
-                      {formatDate(h.changed_at)}, {formatTime(h.changed_at)}
+              <PayPanel booking={booking} />
+
+              {booking.complaint_notes && (
+                <section className="pt-6 first:pt-0 md:grid md:grid-cols-[200px_1fr] md:gap-x-10">
+                  <h3 className="mb-3 text-[17px] font-bold text-slate-900 dark:text-white md:mb-0 md:flex md:justify-between md:gap-2"><span>Keluhan</span><span aria-hidden>:</span></h3>
+                  <div className="min-w-0 space-y-1 text-sm text-slate-700 dark:text-slate-300">
+                    {booking.complaint_notes
+                      .replace(/^\s*\[[^\]]*\]\s*:?\s*/, '')
+                      .split(/\s*[·•]\s*/)
+                      .filter(Boolean)
+                      .map((baris, i) => (
+                        <p key={i}>{baris}</p>
+                      ))}
+                  </div>
+                </section>
+              )}
+
+              {!cancelled && (
+                <section className="pt-6 first:pt-0 md:grid md:grid-cols-[200px_1fr] md:gap-x-10">
+                  <h3 className="mb-3 text-[17px] font-bold text-slate-900 dark:text-white md:mb-0 md:flex md:justify-between md:gap-2"><span>Foto kondisi kendaraan</span><span aria-hidden>:</span></h3>
+                  {photos.length === 0 ? (
+                    <p className="min-w-0 text-sm text-slate-600 dark:text-slate-400">
+                      Belum ada foto. Bengkel memotret kondisi kendaraan saat datang dan saat selesai, fotonya muncul di sini.
                     </p>
-                    {h.note && <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">{h.note}</p>}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Card>
+                  ) : (
+                    <div className="min-w-0 space-y-5">
+                      {(['checkin', 'checkout'] as const).map((stage) => {
+                        const list = photos.filter((p) => p.stage === stage);
+                        if (list.length === 0) return null;
+                        return (
+                          <div key={stage} className="space-y-2">
+                            <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{PHOTO_STAGE[stage]}</h4>
+                            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                              {list.map((p) => (
+                                <li key={p.id}>
+                                  <a
+                                    href={p.photo_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block overflow-hidden rounded-ctl border border-slate-200 transition-colors hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={p.photo_url}
+                                      alt={p.caption ?? PHOTO_STAGE[stage]}
+                                      loading="lazy"
+                                      className="aspect-[4/3] w-full bg-slate-100 object-cover dark:bg-slate-800"
+                                    />
+                                    {p.caption && (
+                                      <span className="block px-3 py-2 text-[13px] text-slate-700 dark:text-slate-300">
+                                        {p.caption}
+                                      </span>
+                                    )}
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              <section className="pt-6 first:pt-0 md:grid md:grid-cols-[200px_1fr] md:gap-x-10">
+                <h3 className="mb-4 text-[17px] font-bold text-slate-900 dark:text-white md:mb-0 md:flex md:justify-between md:gap-2"><span>Riwayat status</span><span aria-hidden>:</span></h3>
+                {booking.status_history.length === 0 ? (
+                  <p className="min-w-0 text-sm text-slate-600 dark:text-slate-400">Belum ada perubahan status.</p>
+                ) : (
+                  <ol className="relative min-w-0 space-y-5 border-l-2 border-slate-200 pl-6 dark:border-slate-700 md:-ml-6">
+                    {booking.status_history.map((h, i) => (
+                      <li key={i} className="relative">
+                        <span
+                          className={clsx(
+                            'absolute -left-[31px] top-1 h-3 w-3 rounded-full ring-4 ring-white dark:ring-slate-900',
+                            HISTORY_DOT[h.status]
+                          )}
+                          aria-hidden
+                        />
+                        <p className="font-semibold text-slate-900 dark:text-white">{HISTORY_LABEL[h.status]}</p>
+                        <p className="text-[13px] text-slate-600 dark:text-slate-400">
+                          {formatDate(h.changed_at)}, {formatTime(h.changed_at)}
+                        </p>
+                        {h.note && <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">{h.note}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+
+              {booking.branch && (
+                <section className="pt-6 first:pt-0 md:grid md:grid-cols-[200px_1fr] md:gap-x-10">
+                  <h3 className="mb-3 text-[17px] font-bold text-slate-900 dark:text-white md:mb-0 md:flex md:justify-between md:gap-2"><span>Lokasi bengkel</span><span aria-hidden>:</span></h3>
+                  <div className="min-w-0 space-y-3">
+                    <div>
+                      <p className="text-lg font-bold text-slate-900 dark:text-white">{booking.branch.name}</p>
+                      <p className="mt-0.5 flex items-start gap-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                        <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        {booking.branch.address}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1 text-sm">
+                      {tel && (
+                        <a
+                          href={`tel:${tel}`}
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-ctl border border-slate-300 px-3.5 font-semibold text-slate-900 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-white dark:hover:bg-slate-800"
+                        >
+                          <Phone className="h-4 w-4" aria-hidden />
+                          <span className="font-mono text-[13px]">{booking.branch.phone}</span>
+                        </a>
+                      )}
+                      {wa && (
+                        <a
+                          href={`https://wa.me/${wa}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[44px] items-center rounded-ctl border border-slate-300 px-3.5 font-semibold text-slate-900 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-white dark:hover:bg-slate-800"
+                        >
+                          Chat WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              <section className="pt-6 first:pt-0 md:grid md:grid-cols-[200px_1fr] md:gap-x-10">
+                <h3 className="mb-3 text-[17px] font-bold text-slate-900 dark:text-white md:mb-0 md:flex md:justify-between md:gap-2"><span>Mekanik</span><span aria-hidden>:</span></h3>
+                {booking.mechanic ? (
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-100 text-[15px] font-bold text-primary-700 dark:bg-primary-900 dark:text-primary-100"
+                      aria-hidden
+                    >
+                      {booking.mechanic.full_name
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((w) => w[0])
+                        .join('')
+                        .toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold text-slate-900 dark:text-white">{booking.mechanic.full_name}</p>
+                      <p className="text-[13px] text-slate-600 dark:text-slate-400">{booking.mechanic.specialty}</p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400">
+                    <UserRound className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    {cancelled ? 'Tidak ada mekanik untuk booking ini.' : 'Mekanik ditentukan bengkel setelah booking dikonfirmasi.'}
+                  </p>
+                )}
+              </section>
+            </div>
+          </section>
 
           {booking.review ? (
             <Card title="Ulasan kamu" id="ulasan">
@@ -587,80 +676,6 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
               </Card>
             )
           )}
-        </div>
-
-        <div className="space-y-6">
-          {booking.branch && (
-            <section
-              aria-labelledby="lokasi-judul"
-              className="overflow-hidden rounded-[20px] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-            >
-              <div className="bg-primary-50 dark:bg-slate-800">
-                <WorkshopFront decorative />
-              </div>
-              <div className="space-y-3 p-5 sm:p-6">
-                <h2 id="lokasi-judul" className="text-[13px] font-semibold text-slate-600 dark:text-slate-400">
-                  Lokasi bengkel
-                </h2>
-                <div>
-                  <p className="text-lg font-bold text-slate-900 dark:text-white">{booking.branch.name}</p>
-                  <p className="mt-0.5 flex items-start gap-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                    {booking.branch.address}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 pt-1 text-sm">
-                  {tel && (
-                    <a
-                      href={`tel:${tel}`}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-ctl border border-slate-300 px-3.5 font-semibold text-slate-900 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-white dark:hover:bg-slate-800"
-                    >
-                      <Phone className="h-4 w-4" aria-hidden />
-                      <span className="font-mono text-[13px]">{booking.branch.phone}</span>
-                    </a>
-                  )}
-                  {wa && (
-                    <a
-                      href={`https://wa.me/${wa}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center rounded-ctl border border-slate-300 px-3.5 font-semibold text-slate-900 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-white dark:hover:bg-slate-800"
-                    >
-                      Chat WhatsApp
-                    </a>
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-
-          <Card title="Mekanik">
-            {booking.mechanic ? (
-              <div className="flex items-center gap-3">
-                <span
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-100 text-[15px] font-bold text-primary-700 dark:bg-primary-900 dark:text-primary-100"
-                  aria-hidden
-                >
-                  {booking.mechanic.full_name
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((w) => w[0])
-                    .join('')
-                    .toUpperCase()}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[15px] font-semibold text-slate-900 dark:text-white">{booking.mechanic.full_name}</p>
-                  <p className="text-[13px] text-slate-600 dark:text-slate-400">{booking.mechanic.specialty}</p>
-                </div>
-              </div>
-            ) : (
-              <p className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400">
-                <UserRound className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                {cancelled ? 'Tidak ada mekanik untuk booking ini.' : 'Mekanik ditentukan bengkel setelah booking dikonfirmasi.'}
-              </p>
-            )}
-          </Card>
-        </div>
       </div>
     </div>
   );
