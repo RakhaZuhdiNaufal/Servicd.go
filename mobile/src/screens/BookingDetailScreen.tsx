@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { api } from '../lib/api';
@@ -88,6 +89,9 @@ function nextStep(b: Booking): string {
 
 export default function BookingDetailScreen({ route, navigation }: Props) {
   const { id } = route.params;
+  const insets = useSafeAreaInsets();
+  const safeSide = Math.max(18, insets.left + 14, insets.right + 14);
+  const safeBottom = Math.max(24, insets.bottom + 14);
   const [data, setData] = useState<Booking | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(false);
@@ -119,26 +123,29 @@ export default function BookingDetailScreen({ route, navigation }: Props) {
 
   const total = Number(data.final_cost ?? data.estimated_cost);
   const sisa = Math.max(0, Math.round(total - sudahDibayar(data.payments ?? [])));
-  const bisaBayar = sisa > 0 && data.status !== 'dibatalkan';
+  const bisaBayar = sisa > 0 && data.status !== 'menunggu' && data.status !== 'dibatalkan';
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView
-        contentContainerStyle={[s.scroll, bisaBayar && { paddingBottom: 110 }]}
+        contentContainerStyle={[
+          s.scroll,
+          { paddingHorizontal: safeSide, paddingBottom: bisaBayar ? Math.max(118, 96 + insets.bottom) : safeBottom }
+        ]}
+        showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={C.blue} />}
       >
         <StatusHeader b={data} />
         <DetailCard b={data} />
-        <View style={{ height: 24 }} />
       </ScrollView>
 
       {bisaBayar && (
-        <View style={s.bar}>
+        <View style={[s.bar, { paddingHorizontal: safeSide, paddingBottom: safeBottom }]}>
           <View style={{ flex: 1 }}>
             <Text style={s.barLabel}>Sisa tagihan</Text>
             <Text style={s.barAmount}>{fmtRp(sisa)}</Text>
           </View>
-          <Button label="Bayar QRIS" onPress={() => navigation.navigate('Payment', { id: data.id, sisa })} />
+          <Button label="Bayar sekarang" onPress={() => navigation.navigate('Payment', { id: data.id, sisa })} />
         </View>
       )}
     </View>
@@ -425,8 +432,8 @@ const s = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   plate: { backgroundColor: '#111827', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   plateText: { color: '#fff', fontFamily: mono, fontWeight: '700', letterSpacing: 1 },
-  metaStrong: { color: C.ink, fontWeight: '700' },
-  metaSub: { color: C.sub, fontSize: 14 },
+  metaStrong: { color: C.ink, fontWeight: '700', flexShrink: 1 },
+  metaSub: { color: C.sub, fontSize: 14, flexShrink: 1 },
 
   progressRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
   progressItem: { flex: 1, gap: 8 },
@@ -474,15 +481,15 @@ const s = StyleSheet.create({
   mechRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#FFEDD5', alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: '#C2410C', fontWeight: '700' },
-  mechName: { fontSize: 15, fontWeight: '600', color: C.ink },
+  mechName: { fontSize: 15, fontWeight: '600', color: C.ink, flexShrink: 1 },
 
   receipt: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 18, marginTop: 10, marginBottom: 4 },
   rBrand: { textAlign: 'center', fontFamily: mono, fontSize: 17, fontWeight: '700', letterSpacing: 3, color: '#0F172A' },
   rCenterSub: { textAlign: 'center', fontFamily: mono, fontSize: 12, color: C.sub },
   rDash: { borderBottomWidth: 1, borderStyle: 'dashed', borderColor: '#94A3B8', marginVertical: 10 },
-  rRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  rKey: { fontFamily: mono, fontSize: 13, color: C.sub },
-  rVal: { fontFamily: mono, fontSize: 13, color: '#0F172A' },
+  rRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  rKey: { fontFamily: mono, fontSize: 13, color: C.sub, flexShrink: 1 },
+  rVal: { fontFamily: mono, fontSize: 13, color: '#0F172A', flexShrink: 1, textAlign: 'right' },
   rItem: { fontFamily: mono, fontSize: 13, color: '#0F172A' },
   rTotal: { fontFamily: mono, fontSize: 15, fontWeight: '700', color: '#0F172A' },
   rNote: { fontFamily: mono, fontSize: 11, color: C.muted, marginTop: 1 },

@@ -24,4 +24,5 @@ export type AppStackParams = {
   Services: undefined;
   ServiceDetail: { id: string };
   Tutorial: undefined;
+  ChatAdmin: undefined;
 };

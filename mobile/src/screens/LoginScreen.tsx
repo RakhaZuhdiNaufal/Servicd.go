@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Alert, Button, Field } from '../components/ui';
+import { Alert, Button, Field, KeyboardScreen } from '../components/ui';
 import { useAuth } from '../auth';
 import { C } from '../theme';
 import type { AuthStackParams } from '../navigation';
@@ -12,7 +12,6 @@ export default function LoginScreen({ route, navigation }: Props) {
   const { masuk } = useAuth();
   const [email, setEmail] = useState(route.params?.email ?? '');
   const [password, setPassword] = useState('');
-  const [lihatPw, setLihatPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sukses] = useState<string | null>(route.params?.pesan ?? null);
   const [kirim, setKirim] = useState(false);
@@ -35,10 +34,9 @@ export default function LoginScreen({ route, navigation }: Props) {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-        <View style={{ gap: 6 }}>
-          <Text style={s.brand}>ServiceGo</Text>
+    <KeyboardScreen hasHeader={false} centerContent contentStyle={{ paddingHorizontal: 24, gap: 18 }}>
+        <View style={{ gap: 8 }}>
+          <Image source={require('../../assets/splash-icon.png')} style={{ width: 150, height: 48 }} resizeMode="contain" />
           <Text style={s.h1}>Masuk ke akun kamu</Text>
           <Text style={s.sub}>Booking servis, lihat status, dan bayar dari HP.</Text>
         </View>
@@ -60,19 +58,14 @@ export default function LoginScreen({ route, navigation }: Props) {
           autoComplete="email"
         />
 
-        <View style={{ gap: 6 }}>
-          <Field
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            placeholder="••••••••"
-            secureTextEntry={!lihatPw}
-            autoCapitalize="none"
-          />
-          <Pressable onPress={() => setLihatPw((v) => !v)} hitSlop={8}>
-            <Text style={s.link}>{lihatPw ? 'Sembunyikan password' : 'Tampilkan password'}</Text>
-          </Pressable>
-        </View>
+        <Field
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          placeholder="••••••••"
+          passwordToggle
+          autoCapitalize="none"
+        />
 
         <Button label={kirim ? 'Sedang masuk…' : 'Masuk'} onPress={onSubmit} loading={kirim} />
 
@@ -82,13 +75,11 @@ export default function LoginScreen({ route, navigation }: Props) {
             <Text style={[s.link, { fontWeight: '700' }]}>Daftar di sini</Text>
           </Pressable>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardScreen>
   );
 }
 
 const s = StyleSheet.create({
-  scroll: { padding: 24, gap: 18, justifyContent: 'center', flexGrow: 1, backgroundColor: C.bg },
   brand: { fontSize: 14, fontWeight: '800', letterSpacing: 2, color: C.accent },
   h1: { fontSize: 30, fontWeight: '800', color: C.ink, letterSpacing: -0.5 },
   sub: { fontSize: 15, color: C.sub, lineHeight: 21 },

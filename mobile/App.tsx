@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { ActivityIndicator, StatusBar, View } from 'react-native';
+import { ActivityIndicator, Image, StatusBar, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -35,6 +35,7 @@ import AccountScreen from './src/screens/AccountScreen';
 import ServicesScreen from './src/screens/ServicesScreen';
 import ServiceDetailScreen from './src/screens/ServiceDetailScreen';
 import TutorialScreen from './src/screens/TutorialScreen';
+import ChatAdminScreen from './src/screens/ChatAdminScreen';
 
 const AuthStack = createNativeStackNavigator<AuthStackParams>();
 const AppStack = createNativeStackNavigator<AppStackParams>();
@@ -83,10 +84,17 @@ function Tabs() {
 
 function Routes() {
   const { session, memuat } = useAuth();
+  const [splashDone, setSplashDone] = React.useState(false);
 
-  if (memuat) {
+  React.useEffect(() => {
+    const t = setTimeout(() => setSplashDone(true), 1600);
+    return () => clearTimeout(t);
+  }, []);
+
+  if (memuat || !splashDone) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg }}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', gap: 18, padding: 24 }}>
+        <Image source={require('./assets/splash-icon.png')} style={{ width: 210, height: 84 }} resizeMode="contain" />
         <ActivityIndicator color={C.blue} />
       </View>
     );
@@ -108,10 +116,11 @@ function Routes() {
       <AppStack.Screen name="BookingDetail" component={BookingDetailScreen} options={{ title: 'Detail booking' }} />
       <AppStack.Screen name="NewBooking" component={NewBookingScreen} options={{ title: 'Booking baru' }} />
       <AppStack.Screen name="AddVehicle" component={AddVehicleScreen} options={{ title: 'Tambah kendaraan' }} />
-      <AppStack.Screen name="Payment" component={PaymentScreen} options={{ title: 'Pembayaran QRIS' }} />
+      <AppStack.Screen name="Payment" component={PaymentScreen} options={{ title: 'Pembayaran' }} />
       <AppStack.Screen name="Services" component={ServicesScreen} options={{ title: 'Harga layanan' }} />
       <AppStack.Screen name="ServiceDetail" component={ServiceDetailScreen} options={{ title: 'Detail layanan' }} />
       <AppStack.Screen name="Tutorial" component={TutorialScreen} options={{ title: 'Tutorial perawatan' }} />
+      <AppStack.Screen name="ChatAdmin" component={ChatAdminScreen} options={{ title: 'Chat Admin' }} />
     </AppStack.Navigator>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +26,9 @@ const isActive = (b: BookingRingkas) => b.status !== 'selesai' && b.status !== '
 
 export default function BookingListScreen() {
   const navigation = useNavigation<Nav>();
+  const insets = useSafeAreaInsets();
+  const safeTop = Math.max(20, insets.top + 14);
+  const safeSide = Math.max(18, insets.left + 14, insets.right + 14);
   const [data, setData] = useState<BookingRingkas[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(false);
@@ -57,7 +61,13 @@ export default function BookingListScreen() {
     setRefresh(false);
   }
 
-  if (!data && error) return <View style={s.pad}><ErrorBox message={error} onRetry={muat} /></View>;
+  if (!data && error) {
+    return (
+      <View style={[s.pad, { paddingTop: safeTop, paddingHorizontal: safeSide }]}>
+        <ErrorBox message={error} onRetry={muat} />
+      </View>
+    );
+  }
   if (!data) return <Loading text="Memuat riwayat booking…" />;
 
   const running = data.filter(isActive);
@@ -66,7 +76,11 @@ export default function BookingListScreen() {
   return (
     <ScrollView
       style={{ backgroundColor: C.bg }}
-      contentContainerStyle={s.scroll}
+      contentContainerStyle={[
+        s.scroll,
+        { paddingTop: safeTop, paddingHorizontal: safeSide, paddingBottom: Math.max(24, insets.bottom + 14) }
+      ]}
+      showsVerticalScrollIndicator={false}
       refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={C.blue} />}
     >
       <View style={{ gap: 8 }}>
@@ -210,7 +224,7 @@ const s = StyleSheet.create({
   seksi: { fontSize: 13, fontWeight: '700', color: C.sub, letterSpacing: 1 },
 
   kartu: { borderRadius: 20, borderWidth: 1, borderColor: C.border, backgroundColor: C.card, padding: 20, gap: 14 },
-  atas: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  atas: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   badgeText: { fontSize: 12, fontWeight: '700' },
   kode: { fontFamily: mono, fontSize: 13, color: C.sub },
@@ -220,7 +234,7 @@ const s = StyleSheet.create({
   meta: { fontSize: 13, color: C.sub },
   plate: { backgroundColor: '#111827', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   plateText: { color: '#fff', fontFamily: mono, fontWeight: '700', fontSize: 13, letterSpacing: 1 },
-  kendaraan: { fontSize: 15, fontWeight: '700', color: C.ink },
+  kendaraan: { fontSize: 15, fontWeight: '700', color: C.ink, flexShrink: 1 },
   layanan: { fontSize: 14, color: C.sub, lineHeight: 20 },
 
   progressRow: { flexDirection: 'row', gap: 8 },

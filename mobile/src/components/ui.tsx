@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -9,7 +12,58 @@ import {
   View,
   ViewStyle
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C } from '../theme';
+
+export function KeyboardScreen({
+  children,
+  hasHeader = true,
+  contentStyle,
+  centerContent = false,
+  refreshControl
+}: {
+  children: React.ReactNode;
+  hasHeader?: boolean;
+  contentStyle?: ViewStyle;
+  centerContent?: boolean;
+  refreshControl?: React.ReactElement<any>;
+}) {
+  const insets = useSafeAreaInsets();
+  const topPad = hasHeader ? 16 : Math.max(20, insets.top + 14);
+  const bottomPad = Math.max(32, insets.bottom + 24);
+  const sidePad = Math.max(20, insets.left + 16, insets.right + 16);
+
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: C.bg }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={hasHeader ? (Platform.OS === 'ios' ? 92 : 80) : 0}
+    >
+      <ScrollView
+        style={{ flex: 1, backgroundColor: C.bg }}
+        contentContainerStyle={[
+          {
+            flexGrow: 1,
+            paddingTop: topPad,
+            paddingBottom: bottomPad,
+            paddingHorizontal: sidePad,
+            gap: 16
+          },
+          centerContent && { justifyContent: 'center' },
+          contentStyle
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator={false}
+        refreshControl={refreshControl}
+      >
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
 
 export function Button({
   label,
@@ -60,16 +114,32 @@ export function Field({
   label,
   hint,
   error,
+  passwordToggle = false,
   ...props
-}: TextInputProps & { label: string; hint?: string; error?: string }) {
+}: TextInputProps & { label: string; hint?: string; error?: string; passwordToggle?: boolean }) {
+  const [showPw, setShowPw] = useState(false);
+
   return (
     <View style={{ gap: 6 }}>
       <Text style={s.label}>{label}</Text>
-      <TextInput
-        placeholderTextColor={C.muted}
-        {...props}
-        style={[s.input, error ? { borderColor: C.danger } : null, props.style]}
-      />
+      <View style={[s.inputWrap, error ? { borderColor: C.danger } : null]}>
+        <TextInput
+          placeholderTextColor={C.muted}
+          {...props}
+          secureTextEntry={passwordToggle ? !showPw : props.secureTextEntry}
+          style={[s.inputInner, props.style]}
+        />
+        {passwordToggle ? (
+          <Pressable
+            onPress={() => setShowPw((v) => !v)}
+            hitSlop={10}
+            style={s.eyeBtn}
+            accessibilityLabel={showPw ? 'Sembunyikan password' : 'Lihat password'}
+          >
+            <Ionicons name={showPw ? 'eye-off-outline' : 'eye-outline'} size={20} color={C.sub} />
+          </Pressable>
+        ) : null}
+      </View>
       {error ? <Text style={s.errText}>{error}</Text> : hint ? <Text style={s.hint}>{hint}</Text> : null}
     </View>
   );
@@ -138,7 +208,7 @@ export function Choice({
       disabled={disabled}
       style={[s.choice, selected && s.choiceOn, disabled && { opacity: 0.45 }]}
     >
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[s.choiceTitle, selected && { color: C.badgeInk }]}>{title}</Text>
         {subtitle ? <Text style={s.choiceSub}>{subtitle}</Text> : null}
       </View>
@@ -161,18 +231,32 @@ const s = StyleSheet.create({
   btnDanger: { backgroundColor: C.danger },
   btnOutline: { borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: C.card },
   btnGhost: { backgroundColor: 'transparent', minHeight: 40 },
-  btnText: { fontSize: 16, fontWeight: '700', color: C.ink },
+  btnText: { fontSize: 16, fontWeight: '700', color: C.ink, flexShrink: 1, textAlign: 'center' },
 
   label: { fontSize: 14, fontWeight: '600', color: C.ink },
-  input: {
+  inputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     minHeight: 50,
     borderWidth: 1,
     borderColor: C.border,
     borderRadius: 14,
+    backgroundColor: C.card,
     paddingHorizontal: 14,
+    gap: 8
+  },
+  inputInner: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 12,
     fontSize: 16,
-    color: C.ink,
-    backgroundColor: C.card
+    color: C.ink
+  },
+  eyeBtn: {
+    paddingLeft: 4,
+    paddingVertical: 6,
+    justifyContent: 'center',
+    alignItems: 'center'
   },
   hint: { fontSize: 12, color: C.sub },
   errText: { fontSize: 13, color: C.danger },

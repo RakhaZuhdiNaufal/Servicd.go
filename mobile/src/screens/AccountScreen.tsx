@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,7 +8,7 @@ import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { fmtDate, fmtRp } from '../lib/format';
 import type { Branch, ProfileResponse, Vehicle } from '../lib/types';
-import { Alert, Button, Card, ErrorBox, Field, Loading } from '../components/ui';
+import { Alert, Button, Card, ErrorBox, Field, KeyboardScreen, Loading } from '../components/ui';
 import { useAuth } from '../auth';
 import { C } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -60,6 +61,9 @@ function waNumber(phone: string): string | null {
 
 export default function AccountScreen() {
   const navigation = useNavigation<Nav>();
+  const insets = useSafeAreaInsets();
+  const safeTop = Math.max(20, insets.top + 14);
+  const safeSide = Math.max(18, insets.left + 14, insets.right + 14);
   const { keluar } = useAuth();
   const [tab, setTab] = useState<TabId>('akun');
 
@@ -98,13 +102,19 @@ export default function AccountScreen() {
     setRefresh(false);
   }
 
-  if (!data && error) return <View style={s.pad}><ErrorBox message={error} onRetry={muat} /></View>;
+  if (!data && error) {
+    return (
+      <View style={[s.pad, { paddingTop: safeTop, paddingHorizontal: safeSide }]}>
+        <ErrorBox message={error} onRetry={muat} />
+      </View>
+    );
+  }
   if (!data) return <Loading text="Memuat pengaturan…" />;
 
   return (
-    <ScrollView
-      style={{ backgroundColor: C.bg }}
-      contentContainerStyle={s.scroll}
+    <KeyboardScreen
+      hasHeader={false}
+      contentStyle={{ paddingTop: safeTop, paddingHorizontal: safeSide, gap: 16 }}
       refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={C.blue} />}
     >
       <Text style={s.h1}>Pengaturan</Text>
@@ -126,10 +136,16 @@ export default function AccountScreen() {
         <KendaraanSection vehicles={vehicles} onTambah={() => navigation.navigate('AddVehicle')} />
       )}
       {tab === 'akun' && <AkunSection data={data} onTersimpan={muat} onKeluar={keluar} />}
-      {tab === 'bantuan' && <BantuanSection branches={branches} onBooking={() => navigation.navigate('NewBooking')} />}
+      {tab === 'bantuan' && (
+        <BantuanSection
+          branches={branches}
+          onBooking={() => navigation.navigate('NewBooking')}
+          onChat={() => navigation.navigate('ChatAdmin')}
+        />
+      )}
 
       <View style={{ height: 16 }} />
-    </ScrollView>
+    </KeyboardScreen>
   );
 }
 
@@ -306,7 +322,7 @@ function AkunSection({
               label="Password baru"
               value={pw.baru}
               onChangeText={(v) => setPw((p) => ({ ...p, baru: v }))}
-              secureTextEntry
+              passwordToggle
               autoCapitalize="none"
               hint="Minimal 6 karakter."
             />
@@ -314,7 +330,7 @@ function AkunSection({
               label="Ulangi password baru"
               value={pw.ulang}
               onChangeText={(v) => setPw((p) => ({ ...p, ulang: v }))}
-              secureTextEntry
+              passwordToggle
               autoCapitalize="none"
             />
             <Button label={simpanPw ? 'Menyimpan…' : 'Simpan password'} onPress={gantiPassword} loading={simpanPw} />
@@ -327,18 +343,27 @@ function AkunSection({
   );
 }
 
-function BantuanSection({ branches, onBooking }: { branches: Branch[]; onBooking: () => void }) {
+function BantuanSection({
+  branches,
+  onBooking,
+  onChat
+}: {
+  branches: Branch[];
+  onBooking: () => void;
+  onChat: () => void;
+}) {
   const [buka, setBuka] = useState<string | null>(HELP_FAQS[0]?.id ?? null);
 
   return (
     <View style={{ gap: 14 }}>
-      <Card style={{ gap: 14 }}>
+      <Card style={{ gap: 12 }}>
         <View style={{ gap: 4 }}>
           <Text style={s.h2}>Butuh bantuan?</Text>
           <Text style={s.sub}>
             Hubungi tim ServiceGo untuk tanya status booking, pembayaran, atau kendala lainnya.
           </Text>
         </View>
+        <Button label="Chat langsung dengan Admin" onPress={onChat} />
         <Button label="Buat booking servis" variant="outline" onPress={onBooking} />
       </Card>
 
@@ -415,10 +440,10 @@ function Stat({ label, value }: { label: string; value: string }) {
 const s = StyleSheet.create({
   scroll: { padding: 16, gap: 16 },
   pad: { padding: 16 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
   h1: { fontSize: 26, fontWeight: '800', color: C.ink, letterSpacing: -0.4 },
   h2: { fontSize: 17, fontWeight: '700', color: C.ink, flexShrink: 1 },
-  sub: { fontSize: 13, color: C.sub, lineHeight: 19 },
+  sub: { fontSize: 13, color: C.sub, lineHeight: 19, flexShrink: 1 },
   tautan: { fontSize: 14, fontWeight: '700', color: C.blue },
   ok: { fontSize: 13, color: C.success, fontWeight: '600' },
 

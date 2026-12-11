@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { api } from '../lib/api';
 import type { Vehicle, VehicleType } from '../lib/types';
-import { Alert, Button, Choice, Field } from '../components/ui';
+import { Alert, Button, Choice, Field, KeyboardScreen } from '../components/ui';
 import { C } from '../theme';
 import type { AppStackParams } from '../navigation';
 
@@ -59,8 +59,7 @@ export default function AddVehicleScreen({ navigation }: Props) {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+    <KeyboardScreen>
         <Text style={s.sub}>Data kendaraan dipakai bengkel untuk menyiapkan servis dan mencatat riwayatnya.</Text>
 
         {formError ? <Alert message={formError} /> : null}
@@ -105,13 +104,11 @@ export default function AddVehicleScreen({ navigation }: Props) {
         />
 
         <Button label={kirim ? 'Menyimpan…' : 'Simpan kendaraan'} onPress={onSubmit} loading={kirim} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardScreen>
   );
 }
 
 const s = StyleSheet.create({
-  scroll: { padding: 16, gap: 16, backgroundColor: C.bg, flexGrow: 1 },
   sub: { fontSize: 14, color: C.sub, lineHeight: 20 },
   label: { fontSize: 14, fontWeight: '600', color: C.ink }
 });

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Alert, Button, Field } from '../components/ui';
+import { Alert, Button, Field, KeyboardScreen } from '../components/ui';
 import { useAuth } from '../auth';
 import { C } from '../theme';
 import type { AuthStackParams } from '../navigation';
@@ -45,8 +45,7 @@ export default function RegisterScreen({ navigation }: Props) {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+    <KeyboardScreen contentStyle={{ paddingHorizontal: 24, gap: 16 }}>
         <View style={{ gap: 6 }}>
           <Text style={s.h1}>Buat akun ServiceGo</Text>
           <Text style={s.sub}>Satu akun untuk booking servis, menyimpan data kendaraan, dan melihat riwayat.</Text>
@@ -84,7 +83,7 @@ export default function RegisterScreen({ navigation }: Props) {
           value={form.password}
           onChangeText={set('password')}
           placeholder="••••••••"
-          secureTextEntry
+          passwordToggle
           autoCapitalize="none"
           hint="Minimal 6 karakter."
           error={errors.password}
@@ -98,13 +97,11 @@ export default function RegisterScreen({ navigation }: Props) {
             <Text style={s.link}>Masuk di sini</Text>
           </Pressable>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardScreen>
   );
 }
 
 const s = StyleSheet.create({
-  scroll: { padding: 24, gap: 16, flexGrow: 1, backgroundColor: C.bg },
   h1: { fontSize: 28, fontWeight: '800', color: C.ink, letterSpacing: -0.5 },
   sub: { fontSize: 15, color: C.sub, lineHeight: 21 },
   link: { fontSize: 14, color: C.blue, fontWeight: '700' },
