@@ -113,16 +113,27 @@ export function Button({
 
 export function Field({
   label,
+  labelSide,
   hint,
   error,
   passwordToggle = false,
   ...props
-}: TextInputProps & { label: string; hint?: string; error?: string; passwordToggle?: boolean }) {
+}: TextInputProps & {
+  label: string;
+  /** Teks kecil di kanan label, misal "Opsional". */
+  labelSide?: string;
+  hint?: string;
+  error?: string;
+  passwordToggle?: boolean;
+}) {
   const [showPw, setShowPw] = useState(false);
 
   return (
     <View style={{ gap: 6 }}>
-      <Text style={s.label}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <Text style={s.label}>{label}</Text>
+        {labelSide ? <Text style={s.hint}>{labelSide}</Text> : null}
+      </View>
       <View style={[s.inputWrap, error ? { borderColor: C.danger } : null]}>
         <TextInput
           placeholderTextColor={C.muted}

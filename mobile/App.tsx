@@ -18,7 +18,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useFonts } from 'expo-font';
 
+import { FONT_MAP } from './src/fonts';
 import { AuthProvider, useAuth } from './src/auth';
 import { C } from './src/theme';
 import type { AppStackParams, AuthStackParams, TabParams } from './src/navigation';
@@ -135,12 +137,21 @@ function Routes() {
       <AppStack.Screen name="Services" component={ServicesScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="ServiceDetail" component={ServiceDetailScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="Tutorial" component={TutorialScreen} options={{ title: 'Tutorial perawatan' }} />
-      <AppStack.Screen name="ChatAdmin" component={ChatAdminScreen} options={{ title: 'Chat Admin' }} />
+      <AppStack.Screen name="ChatAdmin" component={ChatAdminScreen} options={{ headerShown: false }} />
     </AppStack.Navigator>
   );
 }
 
 export default function App() {
+  const [fontSiap] = useFonts(FONT_MAP);
+  if (!fontSiap) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg }}>
+        <ActivityIndicator color={C.blue} />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       {/* RN 0.88 (SDK 58) membuang backgroundColor: Android selalu edge-to-edge. */}

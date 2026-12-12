@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -88,9 +88,12 @@ export default function NotificationsScreen() {
     }
   }
 
-  const list = useMemo(() => {
+  const { belum, sudah } = useMemo(() => {
     const items = data?.notifications ?? [];
-    return filter === 'belum' ? items.filter((n) => !n.is_read) : items;
+    return {
+      belum: items.filter((n) => !n.is_read),
+      sudah: filter === 'belum' ? [] : items.filter((n) => n.is_read)
+    };
   }, [data, filter]);
 
   if (!data && error) {
@@ -110,7 +113,7 @@ export default function NotificationsScreen() {
         onChat={() => navigation.navigate('ChatAdmin')}
       />
 
-      {/* Filter + tandai dibaca */}
+      {/* Filter tab */}
       <View style={[s.bar, { paddingHorizontal: safeSide }]}>
         <Pressable onPress={() => setFilter('semua')} style={[s.chip, filter === 'semua' && s.chipOn]}>
           <Text style={[s.chipText, filter === 'semua' && s.chipTextOn]}>
@@ -122,83 +125,125 @@ export default function NotificationsScreen() {
             Belum dibaca ({data.unread_count})
           </Text>
         </Pressable>
-
-        {data.unread_count > 0 ? (
-          <Pressable
-            onPress={tandaiSemua}
-            disabled={menandai}
-            style={({ pressed }) => [s.markBtn, pressed && { opacity: 0.8 }, menandai && { opacity: 0.5 }]}
-          >
-            <Ionicons name="checkmark-done" size={15} color={P.primary} />
-            <Text style={s.markText}>{menandai ? 'Proses…' : 'Tandai dibaca'}</Text>
-          </Pressable>
-        ) : null}
       </View>
 
-      <FlatList
-        data={list}
-        keyExtractor={(n) => n.id}
+      <ScrollView
         contentContainerStyle={[
           s.list,
           { paddingHorizontal: safeSide, paddingBottom: Math.max(24, insets.bottom + 14) }
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refresh} onRefresh={tarikUlang} tintColor={P.primary} />}
-        ListEmptyComponent={
+      >
+        {belum.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <View style={s.sectionHead}>
+              <Text style={s.sectionTitle}>Terbaru</Text>
+              <Pressable
+                onPress={tandaiSemua}
+                disabled={menandai}
+                style={({ pressed }) => [s.markBtn, pressed && { opacity: 0.8 }, menandai && { opacity: 0.5 }]}
+              >
+                <Ionicons name="checkmark-done" size={16} color={P.primary} />
+                <Text style={s.markText}>{menandai ? 'Proses…' : 'Tandai dibaca'}</Text>
+              </Pressable>
+            </View>
+            <View style={s.group}>
+              {belum.map((n, i) => (
+                <Baris
+                  key={n.id}
+                  n={n}
+                  pemisah={i > 0}
+                  onPress={() => navigation.navigate('Tabs', { screen: 'Riwayat' })}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {sudah.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <View style={s.sectionHead}>
+              <Text style={s.sectionTitle}>Sudah dibaca</Text>
+            </View>
+            <View style={[s.group, s.groupRead]}>
+              {sudah.map((n, i) => (
+                <Baris
+                  key={n.id}
+                  n={n}
+                  pemisah={i > 0}
+                  onPress={() => navigation.navigate('Tabs', { screen: 'Riwayat' })}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {belum.length === 0 && sudah.length === 0 ? (
           <Empty
-            title={filter === 'belum' ? 'Tidak ada yang belum dibaca' : 'Kotak masuk masih kosong'}
-            text="Kabar soal konfirmasi booking, servis, dan pembayaran akan muncul di sini."
+            title={filter === 'belum' ? 'Semua pesan sudah dibaca' : 'Kotak masuk masih kosong'}
+            text={
+              filter === 'belum'
+                ? 'Belum ada notifikasi baru yang perlu ditinjau.'
+                : 'Kabar soal konfirmasi booking, servis, dan pembayaran akan muncul di sini.'
+            }
           />
-        }
-        renderItem={({ item }) => {
-          const meta = notifMeta(item);
-          return (
-            <Pressable
-              onPress={() => navigation.navigate('Tabs', { screen: 'Riwayat' })}
-              style={({ pressed }) => [
-                s.rowCard,
-                !item.is_read && s.rowUnread,
-                pressed && { opacity: 0.85 }
-              ]}
-            >
-              <View style={[s.iconBox, { backgroundColor: meta.bg }]}>
-                <Ionicons name={meta.icon} size={20} color={meta.color} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                <View style={s.titleRow}>
-                  <Text style={[s.title, !item.is_read && { fontWeight: '700' }]} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  {!item.is_read ? <View style={s.dot} /> : null}
-                </View>
-                <Text style={s.msg} numberOfLines={3}>
-                  {item.message}
-                </Text>
-                <Text style={s.time}>
-                  {fmtDate(item.created_at)} · {fmtTime(item.created_at)} WIB
-                </Text>
-              </View>
-            </Pressable>
-          );
-        }}
-      />
+        ) : null}
+      </ScrollView>
     </View>
+  );
+}
+
+/** Satu baris notifikasi di dalam kartu grup. */
+function Baris({ n, pemisah, onPress }: { n: Notifikasi; pemisah: boolean; onPress: () => void }) {
+  const meta = notifMeta(n);
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [s.row, pemisah && s.rowDivider, pressed && { backgroundColor: P.surfaceLow }]}
+    >
+      <View style={[s.iconBox, { backgroundColor: n.is_read ? P.surfaceHigh : meta.bg }]}>
+        <Ionicons name={meta.icon} size={18} color={n.is_read ? P.onSurfaceVariant : meta.color} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={[s.title, !n.is_read && { fontWeight: '700' }]} numberOfLines={1}>
+          {n.title}
+        </Text>
+        <Text style={s.time}>
+          {fmtDate(n.created_at)} • {fmtTime(n.created_at)} WIB
+        </Text>
+      </View>
+      {!n.is_read ? <View style={s.dot} /> : null}
+      <Ionicons name="chevron-forward" size={18} color={P.onSurfaceVariant} />
+    </Pressable>
   );
 }
 
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 14, flexWrap: 'wrap' },
   markBtn: {
-    marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: P.primary95,
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7
+    paddingHorizontal: 8,
+    paddingVertical: 4
   },
   markText: { fontSize: 12, fontWeight: '600', color: P.primary },
+
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
+  sectionTitle: { fontSize: 12, fontWeight: '600', color: P.onSurfaceVariant },
+
+  group: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: P.outlineVariant,
+    backgroundColor: P.surfaceLowest,
+    overflow: 'hidden'
+  },
+  groupRead: { backgroundColor: P.surfaceLowest, opacity: 0.92 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  rowDivider: { borderTopWidth: 1, borderTopColor: P.outlineVariant },
 
   chip: {
     borderRadius: 999,
@@ -212,28 +257,15 @@ const s = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '600', color: P.onSurfaceVariant },
   chipTextOn: { color: '#fff' },
 
-  list: { paddingTop: 12, gap: 8, flexGrow: 1 },
-  rowCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    backgroundColor: P.surfaceLowest,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: P.outlineVariant,
-    padding: 14
-  },
-  rowUnread: { backgroundColor: P.primary95, borderColor: P.primary90 },
+  list: { paddingTop: 12, gap: 16, flexGrow: 1 },
   iconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { flex: 1, fontSize: 14, fontWeight: '600', color: P.onSurface },
+  title: { fontSize: 13, fontWeight: '600', color: P.onSurface },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: P.primary },
-  msg: { fontSize: 13, color: P.onSurfaceVariant, lineHeight: 19 },
-  time: { fontSize: 11, color: P.onSurfaceVariant, marginTop: 2 }
+  time: { fontSize: 11, color: P.onSurfaceVariant }
 });

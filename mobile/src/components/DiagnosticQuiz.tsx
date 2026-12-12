@@ -138,55 +138,41 @@ export function DiagnosticQuiz({
   }
 
   return (
-    <View style={{ gap: 14 }}>
-      {/* Progress bar 5 langkah */}
-      <View style={{ gap: 6 }}>
-        <View style={s.progressMeta}>
-          <Text style={s.progressLabel}>
-            Pertanyaan {currentStepIndex + 1} dari {DIAGNOSTIC_TOTAL_STEPS}
-          </Text>
-          <Text style={s.progressLabel}>
-            {Math.round((path.length / DIAGNOSTIC_TOTAL_STEPS) * 100)}% terisi
-          </Text>
-        </View>
-        <View style={s.barsRow}>
-          {Array.from({ length: DIAGNOSTIC_TOTAL_STEPS }, (_, idx) => {
-            const answered = idx < path.length;
-            const current = idx === currentStepIndex;
-            return (
-              <View
-                key={idx}
-                style={[
-                  s.barSegment,
-                  current ? { backgroundColor: C.accent } : answered ? { backgroundColor: C.blue } : null
-                ]}
-              />
-            );
-          })}
-        </View>
-      </View>
-
-      {/* Pertanyaan aktif + 4 pilihan */}
+    <View style={{ gap: 18 }}>
+      {/* Pertanyaan aktif */}
       <View style={{ gap: 4 }}>
+        <Text style={s.progressLabel}>
+          Pertanyaan {currentStepIndex + 1} dari {DIAGNOSTIC_TOTAL_STEPS}
+        </Text>
         <Text style={s.question}>{activeNode.question}</Text>
         <Text style={s.subtitle}>{activeNode.subtitle}</Text>
       </View>
 
-      <View style={{ gap: 8 }}>
-        {activeNode.options.map((opt) => {
+      {/* Daftar pilihan dalam satu kartu */}
+      <View style={s.optionGroup}>
+        {activeNode.options.map((opt, idx) => {
           const selected = path.some((p) => p.nodeId === activeNode.id && p.optionId === opt.id);
           return (
             <Pressable
               key={opt.id}
               onPress={() => handleOptionPress(opt)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
               style={({ pressed }) => [
-                s.optionCard,
-                selected && s.optionCardSelected,
-                pressed && { opacity: 0.85 }
+                s.optionRow,
+                idx > 0 && s.optionDivider,
+                (selected || pressed) && { backgroundColor: C.cardAlt }
               ]}
             >
-              <Text style={[s.optionLabel, selected && { color: C.badgeInk }]}>{opt.label}</Text>
-              <Text style={s.optionHint}>{opt.hint}</Text>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text style={[s.optionLabel, selected && { color: C.blue }]}>{opt.label}</Text>
+                <Text style={s.optionHint}>{opt.hint}</Text>
+              </View>
+              <Ionicons
+                name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                size={20}
+                color={selected ? C.blue : C.border}
+              />
             </Pressable>
           );
         })}
@@ -279,28 +265,22 @@ const s = StyleSheet.create({
   },
   resetText: { fontSize: 12, fontWeight: '700', color: C.ink },
 
-  progressMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  progressLabel: { fontSize: 12, fontWeight: '600', color: C.sub },
-  barsRow: { flexDirection: 'row', gap: 6 },
-  barSegment: { flex: 1, height: 6, borderRadius: 3, backgroundColor: '#E2E8F0' },
+  progressLabel: { fontSize: 11, fontWeight: '600', color: C.blue },
 
-  question: { fontSize: 16, fontWeight: '800', color: C.ink, lineHeight: 22 },
+  question: { fontSize: 18, fontWeight: '700', color: C.ink, lineHeight: 24 },
   subtitle: { fontSize: 13, color: C.sub, lineHeight: 18 },
 
-  optionCard: {
-    borderWidth: 1.5,
+  optionGroup: {
+    borderWidth: 1,
     borderColor: C.border,
-    borderRadius: 12,
+    borderRadius: 20,
     backgroundColor: C.card,
-    padding: 13,
-    gap: 4
+    overflow: 'hidden'
   },
-  optionCardSelected: {
-    borderColor: C.blue,
-    backgroundColor: C.badgeBg
-  },
-  optionLabel: { fontSize: 14, fontWeight: '700', color: C.ink, lineHeight: 19 },
-  optionHint: { fontSize: 12, color: C.sub, lineHeight: 17 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
+  optionDivider: { borderTopWidth: 1, borderTopColor: C.border },
+  optionLabel: { fontSize: 13, fontWeight: '700', color: C.ink, lineHeight: 18 },
+  optionHint: { fontSize: 13, color: C.sub, lineHeight: 18 },
 
   quizFoot: {
     flexDirection: 'row',

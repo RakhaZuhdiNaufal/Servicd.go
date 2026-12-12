@@ -17,9 +17,10 @@ import {
   buildDiagnosticRecommendationFromPath,
   type DiagnosticPathEntry
 } from '../lib/diagnostic';
-import { addDays, fmtDate, fmtRp, labelHari, todayWIB } from '../lib/format';
+import { fmtDate, fmtRp, labelHari, todayWIB } from '../lib/format';
 import type { Branch, Service, Slot, SlotResponse, Vehicle } from '../lib/types';
-import { Alert, Button, Card, Choice, ErrorBox, Field, Loading } from '../components/ui';
+import { simpanMetode, type PayMethod } from '../lib/payPref';
+import { Alert, Card, Choice, ErrorBox, Field, Loading } from '../components/ui';
 import { DiagnosticQuiz } from '../components/DiagnosticQuiz';
 import { C } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -32,7 +33,27 @@ function bookingDuration(menit: number[]): number {
   return Math.max(MIN_BOOKING_MINUTES, total);
 }
 
-const HARI = Array.from({ length: 14 }, (_, i) => addDays(todayWIB(), i));
+/** Jumlah bulan ke depan yang boleh dipilih (termasuk bulan ini). */
+const MAX_BULAN = 6;
+
+/** Tanggal "YYYY-MM-DD" di bulan ke-n dari bulan ini, mulai hari ini kalau bulannya bulan berjalan. */
+function hariDiBulan(offset: number): string[] {
+  const hariIni = todayWIB();
+  const [th, bl] = hariIni.split('-').map(Number);
+  const mulaiBulan = new Date(Date.UTC(th, bl - 1 + offset, 1));
+  const akhir = new Date(Date.UTC(mulaiBulan.getUTCFullYear(), mulaiBulan.getUTCMonth() + 1, 0)).getUTCDate();
+  const out: string[] = [];
+  for (let d = 1; d <= akhir; d++) {
+    const tgl = `${mulaiBulan.getUTCFullYear()}-${String(mulaiBulan.getUTCMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    if (tgl >= hariIni) out.push(tgl);
+  }
+  return out;
+}
+
+const METODE_BAYAR: { id: PayMethod; label: string; sub: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { id: 'qris', label: 'QRIS', sub: 'Verifikasi otomatis', icon: 'qr-code-outline' },
+  { id: 'transfer', label: 'Transfer Bank', sub: 'BCA / Mandiri', icon: 'business-outline' }
+];
 
 const STEPS = [
   { no: 1, title: 'Pilih Kendaraan', sub: 'Pilih mobil atau motor yang akan diservis.' },
@@ -57,8 +78,10 @@ export default function NewBookingScreen({ navigation, route }: Props) {
   // Layanan yang sudah dicentang di halaman Harga layanan ikut terbawa ke sini.
   const [serviceIds, setServiceIds] = useState<string[]>(route.params?.services ?? []);
   const [branchId, setBranchId] = useState<string | null>(null);
-  const [tanggal, setTanggal] = useState(HARI[0]);
+  const [bulanOffset, setBulanOffset] = useState(0);
+  const [tanggal, setTanggal] = useState(todayWIB());
   const [slot, setSlot] = useState<Slot | null>(null);
+  const [metode, setMetode] = useState<PayMethod>('qris');
   const [keluhan, setKeluhan] = useState('');
   const [promo, setPromo] = useState('');
 
@@ -208,6 +231,7 @@ export default function NewBookingScreen({ navigation, route }: Props) {
           promo_code: promo.trim() || null
         }
       });
+      await simpanMetode(booking.id, metode);
       navigation.replace('BookingDetail', { id: booking.id });
     } catch (e: any) {
       setFormError(e.message);
@@ -228,6 +252,17 @@ export default function NewBookingScreen({ navigation, route }: Props) {
     );
   }
   if (!vehicles || !services || !branches) return <Loading text="Menyiapkan wizard booking…" />;
+
+  const hariBulan = hariDiBulan(bulanOffset);
+
+  /** Pindah bulan sekaligus lompatkan tanggal ke hari pertama yang masih bisa dipilih. */
+  function gantiBulan(arah: -1 | 1) {
+    const next = Math.min(MAX_BULAN - 1, Math.max(0, bulanOffset + arah));
+    if (next === bulanOffset) return;
+    setBulanOffset(next);
+    const hari = hariDiBulan(next);
+    if (hari[0]) setTanggal(hari[0]);
+  }
 
   const stepMeta = STEPS[step - 1];
   const canNext =
@@ -271,29 +306,66 @@ export default function NewBookingScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
       >
         {step === 1 && (
-          <View style={{ gap: 10 }}>
+          <View style={{ gap: 12 }}>
             {vehicles.length === 0 ? (
               <Card style={{ gap: 10, alignItems: 'center', paddingVertical: 28 }}>
                 <Ionicons name="car-sport-outline" size={32} color={C.muted} />
                 <Text style={s.emptyText}>Belum ada kendaraan terdaftar. Tambahkan dulu satu kendaraan.</Text>
               </Card>
             ) : (
-              vehicles.map((v) => (
-                <Choice
-                  key={v.id}
-                  title={`${v.brand} ${v.model}`}
-                  subtitle={`${v.plate_number} · ${v.vehicle_type} · ${v.year}`}
-                  selected={vehicleId === v.id}
-                  onPress={() => setVehicleId(v.id)}
-                />
-              ))
+              <>
+                <Text style={s.gridLabel}>Kendaraan tersimpan ({vehicles.length})</Text>
+                <View style={s.grid}>
+                  {vehicles.map((v) => {
+                    const dipilih = vehicleId === v.id;
+                    const motor = v.vehicle_type === 'motor';
+                    return (
+                      <Pressable
+                        key={v.id}
+                        onPress={() => setVehicleId(v.id)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: dipilih }}
+                        style={[s.vCard, dipilih && s.vCardOn]}
+                      >
+                        <View style={s.vTop}>
+                          <View style={[s.vIcon, dipilih && { backgroundColor: C.blue }]}>
+                            <Ionicons
+                              name={motor ? 'bicycle' : 'car-sport'}
+                              size={20}
+                              color={dipilih ? '#fff' : C.sub}
+                            />
+                          </View>
+                          <Ionicons
+                            name={dipilih ? 'checkmark-circle' : 'ellipse-outline'}
+                            size={20}
+                            color={dipilih ? C.blue : C.border}
+                          />
+                        </View>
+                        <View style={{ gap: 3 }}>
+                          <Text style={[s.vName, dipilih && { color: C.blue }]} numberOfLines={2}>
+                            {v.brand} {v.model}
+                          </Text>
+                          <Text style={s.vPlate}>{v.plate_number}</Text>
+                          <Text style={s.vMeta}>
+                            {motor ? 'Motor' : 'Mobil'} • {v.year}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
             )}
-            <Button label="+ Tambah kendaraan baru" variant="outline" onPress={() => navigation.navigate('AddVehicle')} />
+
+            <Pressable onPress={() => navigation.navigate('AddVehicle')} style={s.addCard}>
+              <Ionicons name="add-circle-outline" size={20} color={C.blue} />
+              <Text style={s.addText}>Tambah kendaraan baru</Text>
+            </Pressable>
           </View>
         )}
 
         {step === 2 && (
-          <Card style={{ padding: 16 }}>
+          <View>
             <DiagnosticQuiz
               path={diagPath}
               completed={diagCompleted}
@@ -307,7 +379,7 @@ export default function NewBookingScreen({ navigation, route }: Props) {
               summaryText={recommendation.summaryText}
               matchedCount={recommendation.matchedServiceReasons.size}
             />
-          </Card>
+          </View>
         )}
 
         {step === 3 && (
@@ -353,58 +425,100 @@ export default function NewBookingScreen({ navigation, route }: Props) {
         )}
 
         {step === 4 && (
-          <View style={{ gap: 14 }}>
+          <View style={s.jadwalCard}>
             {selectedBranch ? (
-              <Card style={{ padding: 14, gap: 4 }}>
-                <Text style={s.branchLabel}>Bengkel Tujuan</Text>
-                <Text style={s.branchName}>{selectedBranch.name}</Text>
-                <Text style={s.branchAddr}>{selectedBranch.address}</Text>
-              </Card>
+              <View style={s.jadwalSec}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Ionicons name="location" size={18} color={C.blue} style={{ marginTop: 1 }} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.branchName}>{selectedBranch.name}</Text>
+                    <Text style={s.branchAddr}>{selectedBranch.address}</Text>
+                  </View>
+                </View>
+              </View>
             ) : null}
 
-            <View style={{ gap: 8 }}>
-              <Text style={s.secTitle}>Pilih Tanggal</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {HARI.map((d) => {
+            <View style={[s.jadwalSec, s.jadwalDivider]}>
+              <View style={s.secHead}>
+                <Text style={s.secTitle}>Tanggal</Text>
+                <View style={s.bulanNav}>
+                  <Pressable
+                    onPress={() => gantiBulan(-1)}
+                    disabled={bulanOffset === 0}
+                    accessibilityLabel="Bulan sebelumnya"
+                    hitSlop={6}
+                    style={bulanOffset === 0 && { opacity: 0.3 }}
+                  >
+                    <Ionicons name="chevron-back" size={18} color={C.ink} />
+                  </Pressable>
+                  <Text style={s.bulanText}>
+                    {fmtDate(`${hariBulan[0]}T00:00:00+07:00`, { month: 'long', year: 'numeric' })}
+                  </Text>
+                  <Pressable
+                    onPress={() => gantiBulan(1)}
+                    disabled={bulanOffset >= MAX_BULAN - 1}
+                    accessibilityLabel="Bulan berikutnya"
+                    hitSlop={6}
+                    style={bulanOffset >= MAX_BULAN - 1 && { opacity: 0.3 }}
+                  >
+                    <Ionicons name="chevron-forward" size={18} color={C.ink} />
+                  </Pressable>
+                </View>
+              </View>
+              <View style={s.hariTray}>
+                {hariBulan.map((d) => {
                   const { hari, tanggal: tgl } = labelHari(d);
                   const aktif = d === tanggal;
                   return (
                     <Pressable key={d} onPress={() => setTanggal(d)} style={[s.hari, aktif && s.hariOn]}>
                       <Text style={[s.hariNama, aktif && { color: '#fff' }]}>{hari}</Text>
-                      <Text style={[s.hariTgl, aktif && { color: '#fff' }]}>{tgl}</Text>
+                      <Text style={[s.hariTgl, aktif && { color: '#fff' }]}>{tgl.split(' ')[0]}</Text>
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
             </View>
 
-            <View style={{ gap: 8 }}>
-              <Text style={s.secTitle}>Pilih Jam Kedatangan (WIB)</Text>
+            <View style={[s.jadwalSec, s.jadwalDivider]}>
+              <View style={s.secHead}>
+                <Text style={s.secTitle}>Jam Kedatangan</Text>
+                <Text style={s.secSide}>WIB</Text>
+              </View>
               {slotError ? (
                 <Alert message={slotError} />
               ) : !slots ? (
                 <Text style={s.emptyText}>Mengecek slot jam yang tersedia…</Text>
               ) : (
-                <View style={s.slotGrid}>
-                  {slots.map((sl) => {
-                    const aktif = slot?.time === sl.time;
-                    return (
-                      <Pressable
-                        key={sl.time}
-                        disabled={!sl.is_available}
-                        onPress={() => setSlot(sl)}
-                        style={[s.slot, aktif && s.slotOn, !sl.is_available && s.slotMati]}
-                      >
-                        <Text style={[s.slotJam, aktif && { color: '#fff' }, !sl.is_available && { color: C.muted }]}>
-                          {sl.time}
-                        </Text>
-                        <Text style={[s.slotSisa, aktif && { color: '#DBEAFE' }]}>
-                          {sl.is_available ? `sisa ${sl.available}` : 'penuh'}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <>
+                  <View style={s.slotGrid}>
+                    {slots.map((sl) => {
+                      const aktif = slot?.time === sl.time;
+                      return (
+                        <Pressable
+                          key={sl.time}
+                          disabled={!sl.is_available}
+                          onPress={() => setSlot(sl)}
+                          style={[s.slot, aktif && s.slotOn, !sl.is_available && s.slotMati]}
+                        >
+                          <Text
+                            style={[
+                              s.slotJam,
+                              aktif && { color: '#fff' },
+                              !sl.is_available && { color: C.muted, textDecorationLine: 'line-through' }
+                            ]}
+                          >
+                            {sl.time}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <Text style={s.slotInfo}>
+                    {slot
+                      ? `Tersedia ${slot.available} slot untuk pukul ${slot.time} WIB`
+                      : 'Pilih jam kedatangan yang masih tersedia.'}
+                  </Text>
+                </>
               )}
             </View>
           </View>
@@ -412,37 +526,79 @@ export default function NewBookingScreen({ navigation, route }: Props) {
 
         {step === 5 && (
           <View style={{ gap: 14 }}>
-            <Card style={{ gap: 10, padding: 16 }}>
-              <Text style={s.secTitle}>Ringkasan Booking</Text>
-              <View style={s.sumRow}>
-                <Text style={s.sumKey}>Kendaraan</Text>
-                <Text style={s.sumVal}>
-                  {selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model} (${selectedVehicle.plate_number})` : '-'}
-                </Text>
+            <View style={s.jadwalCard}>
+              <View style={[s.jadwalSec, { gap: 8 }]}>
+                <View style={s.sumRow}>
+                  <Text style={s.sumKey}>Kendaraan</Text>
+                  <Text style={s.sumVal}>
+                    {selectedVehicle
+                      ? `${selectedVehicle.brand} ${selectedVehicle.model} (${selectedVehicle.plate_number})`
+                      : '-'}
+                  </Text>
+                </View>
+                <View style={s.sumRow}>
+                  <Text style={s.sumKey}>Bengkel</Text>
+                  <Text style={s.sumVal}>{selectedBranch?.name ?? '-'}</Text>
+                </View>
+                <View style={s.sumRow}>
+                  <Text style={s.sumKey}>Jadwal</Text>
+                  <Text style={s.sumVal}>{fmtDate(tanggal)}</Text>
+                </View>
+                <View style={s.sumRow}>
+                  <Text style={s.sumKey}>Jam</Text>
+                  <Text style={s.sumVal}>{slot ? `${slot.time} WIB` : '-'}</Text>
+                </View>
+                <View style={s.sumRow}>
+                  <Text style={s.sumKey}>Layanan ({selectedServices.length})</Text>
+                  <Text style={s.sumVal}>{selectedServices.map((x) => x.name).join(', ') || '-'}</Text>
+                </View>
               </View>
-              <View style={s.sumRow}>
-                <Text style={s.sumKey}>Bengkel</Text>
-                <Text style={s.sumVal}>{selectedBranch?.name ?? '-'}</Text>
-              </View>
-              <View style={s.sumRow}>
-                <Text style={s.sumKey}>Jadwal</Text>
-                <Text style={s.sumVal}>
-                  {slot ? `${fmtDate(tanggal)}, ${slot.time} WIB` : '-'}
-                </Text>
-              </View>
-              <View style={s.sumRow}>
-                <Text style={s.sumKey}>Layanan ({selectedServices.length})</Text>
-                <Text style={s.sumVal}>{selectedServices.map((x) => x.name).join(', ')}</Text>
-              </View>
-              <View style={[s.sumRow, s.sumTotalRow]}>
-                <Text style={s.sumTotalKey}>Estimasi Total</Text>
-                <Text style={s.sumTotalVal}>{fmtRp(subtotal)}</Text>
-              </View>
-            </Card>
 
-            <Card style={{ gap: 14, padding: 16 }}>
+              <View style={[s.jadwalSec, s.jadwalDivider, s.sumRow]}>
+                <Text style={s.sumKey}>Estimasi Total</Text>
+                <Text style={s.sumVal}>{fmtRp(subtotal)}</Text>
+              </View>
+            </View>
+
+            {/* Metode pembayaran */}
+            <View style={s.jadwalCard}>
+              <View style={[s.jadwalSec, { gap: 10 }]}>
+                <View style={s.secHead}>
+                  <Text style={s.secTitle}>Metode pembayaran</Text>
+                  <Text style={s.secSide}>Bayar setelah dikonfirmasi</Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {METODE_BAYAR.map((m) => {
+                    const aktif = metode === m.id;
+                    return (
+                      <Pressable
+                        key={m.id}
+                        onPress={() => setMetode(m.id)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: aktif }}
+                        style={[s.bayarCard, aktif && s.bayarCardOn]}
+                      >
+                        <View style={s.vTop}>
+                          <Ionicons name={m.icon} size={20} color={aktif ? C.blue : C.sub} />
+                          <Ionicons
+                            name={aktif ? 'checkmark-circle' : 'ellipse-outline'}
+                            size={18}
+                            color={aktif ? C.blue : C.border}
+                          />
+                        </View>
+                        <Text style={[s.bayarTitle, aktif && { color: C.blue }]}>{m.label}</Text>
+                        <Text style={s.bayarSub}>{m.sub}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+
+            <Card style={{ gap: 18, padding: 16 }}>
               <Field
-                label="Keluhan tambahan (opsional)"
+                label="Keluhan tambahan"
+                labelSide="Opsional"
                 value={keluhan}
                 onChangeText={setKeluhan}
                 placeholder="Contoh: rem bunyi saat ngerem pelan"
@@ -450,7 +606,8 @@ export default function NewBookingScreen({ navigation, route }: Props) {
                 style={{ minHeight: 82, textAlignVertical: 'top' }}
               />
               <Field
-                label="Kode promo (opsional)"
+                label="Kode promo"
+                labelSide="Opsional"
                 value={promo}
                 onChangeText={setPromo}
                 placeholder="SERVIS10"
@@ -475,6 +632,13 @@ export default function NewBookingScreen({ navigation, route }: Props) {
 
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.bottomMeta} numberOfLines={1}>
+            {[
+              vehicles.find((v) => v.id === vehicleId)?.brand,
+              vehicles.find((v) => v.id === vehicleId)?.model
+            ]
+              .filter(Boolean)
+              .join(' ') || 'Belum pilih kendaraan'}
+            {' • '}
             {serviceIds.length > 0 ? `${serviceIds.length} layanan · ${durasi} mnt` : 'Belum pilih layanan'}
           </Text>
           <Text style={s.bottomPrice} numberOfLines={1}>
@@ -523,6 +687,57 @@ const s = StyleSheet.create({
   stepSub: { fontSize: 13, color: C.sub, lineHeight: 18 },
 
   emptyText: { fontSize: 14, color: C.sub, textAlign: 'center', lineHeight: 20 },
+
+  gridLabel: { fontSize: 12, fontWeight: '600', color: C.sub, paddingHorizontal: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  vCard: {
+    width: '48.5%',
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.card
+  },
+  vCardOn: { borderWidth: 2, borderColor: C.blue },
+  vTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  vIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: C.cardAlt,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  vName: { fontSize: 15, fontWeight: '700', color: C.ink },
+  vPlate: { fontSize: 12, fontWeight: '600', color: C.ink },
+  vMeta: { fontSize: 12, color: C.sub },
+  addCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: C.border,
+    backgroundColor: C.card
+  },
+  addText: { fontSize: 13, fontWeight: '700', color: C.blue },
+
+  bayarCard: {
+    flex: 1,
+    gap: 6,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.bg
+  },
+  bayarCardOn: { borderWidth: 2, borderColor: C.blue, backgroundColor: C.badgeBg },
+  bayarTitle: { fontSize: 13, fontWeight: '700', color: C.ink },
+  bayarSub: { fontSize: 12, color: C.sub },
   infoPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -536,45 +751,53 @@ const s = StyleSheet.create({
   toggleAll: { fontSize: 13, fontWeight: '700', color: C.blue, textAlign: 'center', paddingVertical: 6 },
 
   branchLabel: { fontSize: 11, fontWeight: '700', color: C.sub, textTransform: 'uppercase' },
-  branchName: { fontSize: 15, fontWeight: '800', color: C.ink },
+  branchName: { fontSize: 13, fontWeight: '700', color: C.ink },
   branchAddr: { fontSize: 13, color: C.sub },
-  secTitle: { fontSize: 15, fontWeight: '800', color: C.ink },
+  secTitle: { fontSize: 13, fontWeight: '700', color: C.ink },
+  secSide: { fontSize: 13, color: C.sub },
+  secHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bulanNav: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  bulanText: { fontSize: 13, fontWeight: '600', color: C.ink, minWidth: 96, textAlign: 'center' },
 
-  hari: {
+  jadwalCard: {
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: C.border,
     backgroundColor: C.card,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    alignItems: 'center'
+    overflow: 'hidden'
   },
-  hariOn: { backgroundColor: C.ink, borderColor: C.ink },
-  hariNama: { fontSize: 12, color: C.sub },
-  hariTgl: { fontSize: 14, fontWeight: '700', color: C.ink },
+  jadwalSec: { paddingHorizontal: 16, paddingVertical: 14, gap: 12 },
+  jadwalDivider: { borderTopWidth: 1, borderTopColor: C.border },
+
+  hariTray: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+    padding: 4,
+    borderRadius: 16,
+    backgroundColor: C.bg
+  },
+  hari: { width: '23.5%', borderRadius: 12, paddingVertical: 8, alignItems: 'center' },
+  hariOn: { backgroundColor: C.blue },
+  hariNama: { fontSize: 11, fontWeight: '600', color: C.sub },
+  hariTgl: { fontSize: 13, fontWeight: '700', color: C.ink },
 
   slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   slot: {
-    width: '31%',
-    borderWidth: 1.5,
-    borderColor: C.border,
-    backgroundColor: C.card,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    width: '31.5%',
+    backgroundColor: C.bg,
+    borderRadius: 999,
+    paddingVertical: 9,
     alignItems: 'center'
   },
-  slotOn: { backgroundColor: C.blue, borderColor: C.blue },
-  slotMati: { backgroundColor: '#F1F5F9', borderColor: '#F1F5F9' },
-  slotJam: { fontSize: 14, fontWeight: '700', color: C.ink },
-  slotSisa: { fontSize: 11, color: C.muted, marginTop: 1 },
+  slotOn: { backgroundColor: C.blue },
+  slotMati: { backgroundColor: '#F1F5F9', opacity: 0.7 },
+  slotJam: { fontSize: 13, fontWeight: '700', color: C.ink },
+  slotInfo: { fontSize: 13, color: C.sub },
 
-  sumRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  sumRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
   sumKey: { fontSize: 13, color: C.sub },
-  sumVal: { flex: 1, fontSize: 13, fontWeight: '600', color: C.ink, textAlign: 'right' },
-  sumTotalRow: { borderTopWidth: 1, borderTopColor: C.border, paddingTop: 10, marginTop: 2 },
-  sumTotalKey: { fontSize: 14, fontWeight: '800', color: C.ink },
-  sumTotalVal: { fontSize: 17, fontWeight: '800', color: C.blue },
+  sumVal: { flex: 1, fontSize: 13, fontWeight: '700', color: C.ink, textAlign: 'right' },
 
   bottomBar: {
     flexDirection: 'row',

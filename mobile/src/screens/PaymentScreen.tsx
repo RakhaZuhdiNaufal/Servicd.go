@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '../lib/api';
 import { fmtRp } from '../lib/format';
 import type { Booking, PayResponse } from '../lib/types';
+import { bacaMetode } from '../lib/payPref';
 import { Alert, Button, Card, Field, KeyboardScreen, Loading } from '../components/ui';
 import { C, mono } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -32,6 +33,16 @@ export default function PaymentScreen({ route, navigation }: Props) {
   const { id, sisa: initialSisa } = route.params;
   const [booking, setBooking] = useState<Booking | null>(null);
   const [method, setMethod] = useState<PayMethodTab>('qris');
+  // Metode yang dipilih pelanggan waktu membuat booking dipakai sebagai pilihan awal.
+  useEffect(() => {
+    let batal = false;
+    bacaMetode(id).then((m) => {
+      if (!batal && m) setMethod(m);
+    });
+    return () => {
+      batal = true;
+    };
+  }, [id]);
   const [plan, setPlan] = useState<PayPlan>('pelunasan');
 
   const [qr, setQr] = useState<PayResponse | null>(null);
