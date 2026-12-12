@@ -1,7 +1,7 @@
 /** Daftar layar + parameternya, dipakai bersama oleh App.tsx dan tiap layar. */
 
 export type AuthStackParams = {
-  Login: { email?: string; pesan?: string } | undefined;
+  Login: { email?: string; pesan?: string; initialMode?: 'welcome' | 'login' | 'register' } | undefined;
   Register: undefined;
 };
 

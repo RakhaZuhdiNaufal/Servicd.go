@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { ActivityIndicator, Image, StatusBar, Text, View } from 'react-native';
+import { Image, StatusBar, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -108,9 +108,8 @@ function Routes() {
 
   if (memuat || !splashDone) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', gap: 18, padding: 24 }}>
-        <Image source={require('./assets/splash-icon.png')} style={{ width: 210, height: 84 }} resizeMode="contain" />
-        <ActivityIndicator color={C.blue} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', padding: 24 }}>
+        <Image source={require('./assets/icon.png')} style={{ width: 170, height: 84 }} resizeMode="contain" />
       </View>
     );
   }
@@ -120,7 +119,7 @@ function Routes() {
     return (
       <AuthStack.Navigator screenOptions={headerStyle}>
         <AuthStack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
-        <AuthStack.Screen name="Register" component={RegisterScreen} options={{ title: 'Daftar' }} />
+        <AuthStack.Screen name="Register" component={RegisterScreen} options={{ headerShown: false }} />
       </AuthStack.Navigator>
     );
   }

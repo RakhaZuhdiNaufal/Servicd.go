@@ -136,15 +136,19 @@ export function Field({
       </View>
       <View style={[s.inputWrap, error ? { borderColor: C.danger } : null]}>
         <TextInput
+          key={passwordToggle ? (showPw ? 'pw-open' : 'pw-hidden') : undefined}
           placeholderTextColor={C.muted}
           {...props}
+          multiline={passwordToggle ? false : props.multiline}
+          autoCorrect={passwordToggle ? false : props.autoCorrect}
+          spellCheck={passwordToggle ? false : props.spellCheck}
           secureTextEntry={passwordToggle ? !showPw : props.secureTextEntry}
           style={[s.inputInner, props.style]}
         />
         {passwordToggle ? (
           <Pressable
             onPress={() => setShowPw((v) => !v)}
-            hitSlop={10}
+            hitSlop={12}
             style={s.eyeBtn}
             accessibilityLabel={showPw ? 'Sembunyikan password' : 'Lihat password'}
           >

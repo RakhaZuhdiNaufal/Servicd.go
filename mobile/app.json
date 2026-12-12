@@ -2,15 +2,16 @@
   "expo": {
     "name": "ServiceGo",
     "slug": "servicego-mobile",
+    "scheme": "servicego",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#F8FAFC",
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#F8FAFC"
+      "backgroundColor": "#FFFFFF"
     },
     "ios": {
       "supportsTablet": true
