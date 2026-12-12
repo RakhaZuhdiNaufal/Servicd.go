@@ -17,7 +17,8 @@ import { api } from '../lib/api';
 import { bookingCode, fmtDate, fmtRp, fmtTime } from '../lib/format';
 import { shortBranchName } from '../lib/kategori';
 import type { BookingRingkas, BookingStatus } from '../lib/types';
-import { Button, Empty, ErrorBox, Loading } from '../components/ui';
+import { Button, Empty, ErrorBox } from '../components/ui';
+import { BookingListSkeleton } from '../components/Skeletons';
 import { AppHeader } from '../components/AppHeader';
 import { mono, P, STATUS_BADGE } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -101,7 +102,7 @@ export default function BookingListScreen() {
       </View>
     );
   }
-  if (!data) return <Loading text="Memuat riwayat booking…" />;
+  if (!data) return <BookingListSkeleton />;
 
   const aktif = cocok.filter(berjalan);
   const selesai = cocok.filter((b) => !berjalan(b));

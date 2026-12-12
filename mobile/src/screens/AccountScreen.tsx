@@ -17,7 +17,8 @@ import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { fmtDate, fmtRp } from '../lib/format';
 import type { Branch, ProfileResponse, Vehicle } from '../lib/types';
-import { Alert, Button, Field, KeyboardScreen, ErrorBox, Loading } from '../components/ui';
+import { Alert, Button, Field, KeyboardScreen, ErrorBox } from '../components/ui';
+import { AccountSkeleton } from '../components/Skeletons';
 import { AppHeader } from '../components/AppHeader';
 import { useAuth } from '../auth';
 import { mono, P } from '../theme';
@@ -114,7 +115,7 @@ export default function AccountScreen() {
       </View>
     );
   }
-  if (!data) return <Loading text="Memuat pengaturan…" />;
+  if (!data) return <AccountSkeleton />;
 
   const { profile, stats } = data;
   const inisial = profile.full_name

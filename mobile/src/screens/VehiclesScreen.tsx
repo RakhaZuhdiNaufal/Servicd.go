@@ -7,7 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '../lib/api';
 import { fmtDate } from '../lib/format';
 import type { Vehicle } from '../lib/types';
-import { Button, Empty, ErrorBox, Loading } from '../components/ui';
+import { Button, Empty, ErrorBox } from '../components/ui';
+import { VehiclesSkeleton } from '../components/Skeletons';
 import { mono, P } from '../theme';
 import type { AppStackParams } from '../navigation';
 
@@ -49,7 +50,7 @@ export default function VehiclesScreen() {
       </View>
     );
   }
-  if (!data) return <Loading text="Memuat kendaraan…" />;
+  if (!data) return <VehiclesSkeleton />;
 
   return (
     <ScrollView

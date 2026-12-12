@@ -20,6 +20,7 @@ import { bookingCode, fmtDate, fmtTime, todayWIB } from '../lib/format';
 import type { BookingRingkas, Branch } from '../lib/types';
 import { useMobileSupportChat, type SupportMessage } from '../lib/supportChat';
 import { Alert, Button } from '../components/ui';
+import { ChatSkeleton } from '../components/Skeletons';
 import { C, STATUS_BADGE } from '../theme';
 
 const JAM_BUKA = 'Senin–Sabtu, 08.00 – 17.00 WIB';
@@ -229,10 +230,7 @@ export default function ChatAdminScreen() {
       ) : null}
 
       {loading && messages.length === 0 ? (
-        <View style={s.center}>
-          <ActivityIndicator color={C.blue} />
-          <Text style={s.emptySub}>Memuat percakapan…</Text>
-        </View>
+        <ChatSkeleton />
       ) : (
         <FlatList
           ref={listRef}

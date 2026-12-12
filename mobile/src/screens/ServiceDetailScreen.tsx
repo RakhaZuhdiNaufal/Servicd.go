@@ -13,7 +13,8 @@ import {
   getServiceCategory
 } from '../lib/kategori';
 import type { Service } from '../lib/types';
-import { ErrorBox, Loading } from '../components/ui';
+import { ErrorBox } from '../components/ui';
+import { ServiceDetailSkeleton } from '../components/Skeletons';
 import { AppHeader } from '../components/AppHeader';
 import { mono, P } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -51,7 +52,7 @@ export default function ServiceDetailScreen({ route, navigation }: Props) {
       </View>
     );
   }
-  if (!all) return <Loading text="Memuat layanan…" />;
+  if (!all) return <ServiceDetailSkeleton />;
 
   const service = all.find((x) => x.id === id);
   if (!service) {

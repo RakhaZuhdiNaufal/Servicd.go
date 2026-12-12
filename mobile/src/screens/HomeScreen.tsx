@@ -20,7 +20,8 @@ import { bookingCode, fmtDate, fmtRp } from '../lib/format';
 import { CATEGORY_ICONS, getServiceCategory } from '../lib/kategori';
 import { useMobileSupportChat } from '../lib/supportChat';
 import type { BookingRingkas, NotificationResponse, Promo, Service, Vehicle } from '../lib/types';
-import { ErrorBox, Loading } from '../components/ui';
+import { ErrorBox } from '../components/ui';
+import { HomeSkeleton } from '../components/Skeletons';
 import { AppHeader } from '../components/AppHeader';
 import { PromoPopup } from '../components/PromoPopup';
 import { mono, P, STATUS_BADGE } from '../theme';
@@ -95,7 +96,7 @@ export default function HomeScreen() {
       </View>
     );
   }
-  if (!bookings) return <Loading text="Memuat beranda…" />;
+  if (!bookings) return <HomeSkeleton />;
 
   const aktif = bookings
     .filter((b) => b.status === 'menunggu' || b.status === 'dikonfirmasi' || b.status === 'diproses')

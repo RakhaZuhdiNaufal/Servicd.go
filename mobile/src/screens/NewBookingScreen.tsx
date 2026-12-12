@@ -19,8 +19,8 @@ import {
 } from '../lib/diagnostic';
 import { fmtDate, fmtRp, labelHari, todayWIB } from '../lib/format';
 import type { Branch, Service, Slot, SlotResponse, Vehicle } from '../lib/types';
-import { simpanMetode, type PayMethod } from '../lib/payPref';
-import { Alert, Card, Choice, ErrorBox, Field, Loading } from '../components/ui';
+import { Alert, Card, Choice, ErrorBox, Field } from '../components/ui';
+import { NewBookingSkeleton } from '../components/Skeletons';
 import { DiagnosticQuiz } from '../components/DiagnosticQuiz';
 import { C } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -50,11 +50,6 @@ function hariDiBulan(offset: number): string[] {
   return out;
 }
 
-const METODE_BAYAR: { id: PayMethod; label: string; sub: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'qris', label: 'QRIS', sub: 'Verifikasi otomatis', icon: 'qr-code-outline' },
-  { id: 'transfer', label: 'Transfer Bank', sub: 'BCA / Mandiri', icon: 'business-outline' }
-];
-
 const STEPS = [
   { no: 1, title: 'Pilih Kendaraan', sub: 'Pilih mobil atau motor yang akan diservis.' },
   { no: 2, title: 'Cek Kondisi', sub: 'Jawab survei singkat untuk rekomendasi layanan.' },
@@ -81,7 +76,6 @@ export default function NewBookingScreen({ navigation, route }: Props) {
   const [bulanOffset, setBulanOffset] = useState(0);
   const [tanggal, setTanggal] = useState(todayWIB());
   const [slot, setSlot] = useState<Slot | null>(null);
-  const [metode, setMetode] = useState<PayMethod>('qris');
   const [keluhan, setKeluhan] = useState('');
   const [promo, setPromo] = useState('');
 
@@ -231,7 +225,6 @@ export default function NewBookingScreen({ navigation, route }: Props) {
           promo_code: promo.trim() || null
         }
       });
-      await simpanMetode(booking.id, metode);
       navigation.replace('BookingDetail', { id: booking.id });
     } catch (e: any) {
       setFormError(e.message);
@@ -251,7 +244,7 @@ export default function NewBookingScreen({ navigation, route }: Props) {
       </View>
     );
   }
-  if (!vehicles || !services || !branches) return <Loading text="Menyiapkan wizard booking…" />;
+  if (!vehicles || !services || !branches) return <NewBookingSkeleton />;
 
   const hariBulan = hariDiBulan(bulanOffset);
 
@@ -557,41 +550,6 @@ export default function NewBookingScreen({ navigation, route }: Props) {
               <View style={[s.jadwalSec, s.jadwalDivider, s.sumRow]}>
                 <Text style={s.sumKey}>Estimasi Total</Text>
                 <Text style={s.sumVal}>{fmtRp(subtotal)}</Text>
-              </View>
-            </View>
-
-            {/* Metode pembayaran */}
-            <View style={s.jadwalCard}>
-              <View style={[s.jadwalSec, { gap: 10 }]}>
-                <View style={s.secHead}>
-                  <Text style={s.secTitle}>Metode pembayaran</Text>
-                  <Text style={s.secSide}>Bayar setelah dikonfirmasi</Text>
-                </View>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {METODE_BAYAR.map((m) => {
-                    const aktif = metode === m.id;
-                    return (
-                      <Pressable
-                        key={m.id}
-                        onPress={() => setMetode(m.id)}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: aktif }}
-                        style={[s.bayarCard, aktif && s.bayarCardOn]}
-                      >
-                        <View style={s.vTop}>
-                          <Ionicons name={m.icon} size={20} color={aktif ? C.blue : C.sub} />
-                          <Ionicons
-                            name={aktif ? 'checkmark-circle' : 'ellipse-outline'}
-                            size={18}
-                            color={aktif ? C.blue : C.border}
-                          />
-                        </View>
-                        <Text style={[s.bayarTitle, aktif && { color: C.blue }]}>{m.label}</Text>
-                        <Text style={s.bayarSub}>{m.sub}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
               </View>
             </View>
 

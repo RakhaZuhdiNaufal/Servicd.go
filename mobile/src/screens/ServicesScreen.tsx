@@ -22,7 +22,8 @@ import {
 } from '../lib/kategori';
 import type { ServiceCategoryId } from '../lib/kategori';
 import type { Service } from '../lib/types';
-import { Empty, ErrorBox, Loading } from '../components/ui';
+import { Empty, ErrorBox } from '../components/ui';
+import { ServicesSkeleton } from '../components/Skeletons';
 import { AppHeader } from '../components/AppHeader';
 import { mono, P } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -88,7 +89,7 @@ export default function ServicesScreen() {
       </View>
     );
   }
-  if (!services) return <Loading text="Memuat daftar layanan…" />;
+  if (!services) return <ServicesSkeleton />;
 
   const terpilih = services.filter((sv) => dipilih.includes(sv.id));
   const total = terpilih.reduce((n, sv) => n + Number(sv.price), 0);

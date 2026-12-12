@@ -7,7 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '../lib/api';
 import { fmtDate, fmtTime } from '../lib/format';
 import type { NotificationResponse, Notifikasi } from '../lib/types';
-import { Empty, ErrorBox, Loading } from '../components/ui';
+import { Empty, ErrorBox } from '../components/ui';
+import { NotificationsSkeleton } from '../components/Skeletons';
 import { AppHeader } from '../components/AppHeader';
 import { P } from '../theme';
 import type { AppStackParams } from '../navigation';
@@ -103,7 +104,7 @@ export default function NotificationsScreen() {
       </View>
     );
   }
-  if (!data) return <Loading text="Memuat kotak masuk…" />;
+  if (!data) return <NotificationsSkeleton />;
 
   return (
     <View style={{ flex: 1, backgroundColor: P.surface }}>

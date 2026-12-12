@@ -6,7 +6,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { api } from '../lib/api';
 import { bookingCode, fmtDate, fmtRp, fmtTime } from '../lib/format';
 import type { Booking, BookingStatus, Payment } from '../lib/types';
-import { Button, ErrorBox, Loading } from '../components/ui';
+import { Button, ErrorBox } from '../components/ui';
+import { BookingDetailSkeleton } from '../components/Skeletons';
 import { C, mono, STATUS_BADGE } from '../theme';
 import type { AppStackParams } from '../navigation';
 
@@ -119,7 +120,7 @@ export default function BookingDetailScreen({ route, navigation }: Props) {
   }
 
   if (!data && error) return <View style={{ padding: 16 }}><ErrorBox message={error} onRetry={muat} /></View>;
-  if (!data) return <Loading text="Memuat detail booking…" />;
+  if (!data) return <BookingDetailSkeleton />;
 
   const total = Number(data.final_cost ?? data.estimated_cost);
   const sisa = Math.max(0, Math.round(total - sudahDibayar(data.payments ?? [])));
