@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { Image, StatusBar, View } from 'react-native';
+import { ActivityIndicator, Image, StatusBar, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
